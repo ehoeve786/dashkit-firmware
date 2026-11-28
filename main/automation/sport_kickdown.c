@@ -35,7 +35,7 @@ static const char *TAG = "sport_kd";
 #define THRESHOLD_MAX_PCT      95
 #define RELEASE_HYST_PCT       10
 
-#define INJECT_MS      10   // poll; a frame goes out after each of the car's (can_follow_due)
+#define INJECT_MS      2    // poll: ours replaces the car's frame within this (can_follow_due)
 #define PT_PERIOD_US   500000   // the car sends 0x334 every 500 ms
 #define TX_LOG_EVERY   4
 

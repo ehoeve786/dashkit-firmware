@@ -25,7 +25,7 @@ static const char *TAG = "veh_ctrl";
 #define REAR_FAN_OFF        1
 #define REAR_FAN_HIGH       4
 
-#define INJECT_TICK_MS      5   // injector loop period
+#define INJECT_TICK_MS      2   // injector loop period: ours replaces the car's frame within this
 #define UI_PERIOD_US   500000   // the car sends UI_vehicleControl, _vehicleControl2, UI_hvacRequest and UI_chargeRequest every 500 ms
 
 #define GEAR_BUS      0

@@ -34,8 +34,8 @@ static const char *TAG = "sport_kd";
 #define THRESHOLD_MAX_PCT      95
 #define RELEASE_HYST_PCT       10
 
-#define INJECT_MS      10   // car sends every ~500ms
-#define TX_LOG_EVERY   200
+#define INJECT_MS      2    // check every 2 ms, so ours goes out within 2 ms after the car's frame
+#define TX_LOG_EVERY   4
 
 #define NVS_NAMESPACE     "sport_kd"
 #define NVS_KEY_ENABLED   "en"
@@ -116,8 +116,8 @@ static void start_injection(double pedal_pct)
     dbc_counter_seed_from_bus(PT_BUS, PT_MSG);
     s_baseline = (int)map;
     s_active = true;
-    ESP_LOGW(TAG, "START injection: pedal %.0f%% >= %u%%, car map=%d -> SPORT @ %dms",
-             pedal_pct, s_threshold_pct, s_baseline, INJECT_MS);
+    ESP_LOGW(TAG, "START injection: pedal %.0f%% >= %u%%, car map=%d -> SPORT",
+             pedal_pct, s_threshold_pct, s_baseline);
 }
 
 static void sport_kickdown_init(automation_t *self)
@@ -127,9 +127,9 @@ static void sport_kickdown_init(automation_t *self)
     s_above = false;
     s_active = false;
     xTaskCreatePinnedToCore(inject_task, "sport_kd_inj", 4096, NULL, 5, NULL, 0);
-    ESP_LOGI(TAG, "sport kick-down READY (%s), threshold=%u%% release=%u%% inject=%dms",
+    ESP_LOGI(TAG, "sport kick-down READY (%s), threshold=%u%% release=%u%%",
              s_enabled ? "ENABLED" : "disabled",
-             s_threshold_pct, s_threshold_pct - RELEASE_HYST_PCT, INJECT_MS);
+             s_threshold_pct, s_threshold_pct - RELEASE_HYST_PCT);
 }
 
 static void on_pedal_frame(void)
@@ -216,11 +216,14 @@ static void inject_task(void *arg)
     dbc_msg_t m = dbc_msg(PT_MSG);
     dbc_sig_t sig_map = dbc_sig(m, PT_SIG);
     uint32_t count = 0;
+    can_follow_t follow = { 0 };
 
     while (true) {
         if (s_active) {
             can_frame_t f;
-            if (can_frame_live(PT_BUS, PT_MSG, &f) != ESP_OK) {
+            if (!can_follow_due(PT_MSG, &follow)) {
+                // wait for the car's next frame, then send right after it
+            } else if (can_frame_live(PT_BUS, PT_MSG, &f) != ESP_OK) {
                 stop_injection("live frame lost");
             } else {
                 dbc_pack(f.data, sig_map, MAP_SPORT);
@@ -234,6 +237,7 @@ static void inject_task(void *arg)
             }
         } else {
             count = 0;
+            follow = (can_follow_t){ 0 };
         }
         vTaskDelay(pdMS_TO_TICKS(INJECT_MS));
     }

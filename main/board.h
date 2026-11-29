@@ -7,7 +7,8 @@
 #define CAN0_PIN_MISO       GPIO_NUM_13
 #define CAN0_PIN_CS         GPIO_NUM_10
 #define CAN0_PIN_INT        GPIO_NUM_9
-#define CAN0_SPI_CLOCK_HZ   (10 * 1000 * 1000)  // 10 MHz SPI clock
+// 16 MHz: 80 MHz / 5, under the MCP2518FD's 0.85 x SYSCLK / 2 = 17 MHz with the 40 MHz crystal
+#define CAN0_SPI_CLOCK_HZ   (16 * 1000 * 1000)
 #define CAN0_OSC_FREQ_HZ    (40 * 1000 * 1000)   // 40 MHz crystal
 
 // --- SPI: CAN Interface 1 (MCP2518FDT, shares SPI2 bus with CAN0) ---
@@ -17,7 +18,7 @@
 #define CAN1_PIN_MISO       GPIO_NUM_13   // shared with CAN0
 #define CAN1_PIN_CS         GPIO_NUM_7
 #define CAN1_PIN_INT        GPIO_NUM_8
-#define CAN1_SPI_CLOCK_HZ   (10 * 1000 * 1000)
+#define CAN1_SPI_CLOCK_HZ   (16 * 1000 * 1000)
 #define CAN1_OSC_FREQ_HZ    (40 * 1000 * 1000)
 
 // --- RGB LED (active low) ---

@@ -59,8 +59,8 @@ static void mark_app_valid_cb(void *arg)
     }
 }
 
-#define BLE_BATCH_MAX_FRAMES  16
-#define BLE_BATCH_TIMEOUT_MS  20
+#define BLE_BATCH_MAX_FRAMES  28   // 28 x 18 bytes fill a 512-byte MTU
+#define BLE_BATCH_TIMEOUT_MS  20   // from a batch's first frame, so no frame waits longer
 
 // Which frames a device gets: the ids in its own CAN filter.
 static bool want_frame(const can_tagged_frame_t *f, void *ctx)
@@ -101,8 +101,13 @@ static void can_to_ble_task(void *arg)
             continue;
         }
         int count = 1;
-        while (count < BLE_BATCH_MAX_FRAMES &&
-               can_manager_receive(&batch[count], BLE_BATCH_TIMEOUT_MS) == ESP_OK) {
+        int64_t deadline = esp_timer_get_time() + BLE_BATCH_TIMEOUT_MS * 1000;
+        while (count < BLE_BATCH_MAX_FRAMES) {
+            int64_t left_us = deadline - esp_timer_get_time();
+            if (left_us <= 0 ||
+                can_manager_receive(&batch[count], (uint32_t)((left_us + 999) / 1000)) != ESP_OK) {
+                break;
+            }
             count++;
         }
 

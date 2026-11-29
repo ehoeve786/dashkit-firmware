@@ -18,6 +18,7 @@ static const char *TAG = "touch_enable_auto_high_beam";
 #define HIGH_BEAM_DAS_AUTO  3
 #define BODY_CONTROL_MSG    "DAS_bodyControls"
 #define UI_CONTROL_MSG      "UI_vehicleControl"
+#define CONTROL_PERIOD_US   500000  // the car sends both every 500 ms
 
 typedef enum {
     WAIT_FOR_INACTIVE,
@@ -27,6 +28,7 @@ typedef enum {
 
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
 static bool s_enabled;
+static volatile bool s_pending;  // a hold was detected, its frame not sent yet
 static hold_state_t s_state;
 static int64_t s_last_sample_us;
 static int64_t s_hold_start_us;
@@ -115,9 +117,20 @@ static void auto_high_beam_on_frame(automation_t *self, const can_tagged_frame_t
     }
     portEXIT_CRITICAL(&s_lock);
 
-    if (!send) {
+    if (send) {
+        s_pending = true;   // sent from the tick, clear of the car's own frames
+    }
+}
+
+// The hold's frame, once neither message's next car frame is due (can_msg_clear).
+static void auto_high_beam_on_tick(automation_t *self)
+{
+    (void)self;
+    if (!s_pending || !can_msg_clear(BODY_CONTROL_MSG, CONTROL_PERIOD_US) ||
+        !can_msg_clear(UI_CONTROL_MSG, CONTROL_PERIOD_US)) {
         return;
     }
+    s_pending = false;
     if (!s_lighting_msg || !can_msg_fresh(LIGHTING_MSG, CONTROL_MAX_AGE_MS) ||
         !can_msg_fresh(BODY_CONTROL_MSG, CONTROL_MAX_AGE_MS)) {
         ESP_LOGI(TAG, "hold detected, skipping: lighting or body controls unavailable");
@@ -208,7 +221,9 @@ static void auto_high_beam_on_config(automation_t *self, uint8_t opcode, uint16_
 
 automation_t auto_high_beam_automation = {
     .name      = "auto_high_beam",
+    .tick_period_ms = 2,
     .init      = auto_high_beam_init,
     .on_frame  = auto_high_beam_on_frame,
+    .on_tick   = auto_high_beam_on_tick,
     .on_config = auto_high_beam_on_config,
 };

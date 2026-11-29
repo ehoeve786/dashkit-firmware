@@ -1108,7 +1108,17 @@ esp_err_t ble_server_notify_to(const ble_receiver_t *r, const uint8_t *data, siz
     uint16_t conn = r->conn;
     int rc = ble_gatts_notify_custom(conn, s_chr_val_handle, om);
     if (rc != 0) {
-        ESP_LOGW(TAG, "Notify failed (handle=%d): %d", conn, rc);
+        // A congested link (a phone call) fails many in a row: one line a second, not one per packet, so the
+        // bridge task isn't held up writing the log.
+        static uint32_t failed, logged_s;
+        failed++;
+        uint32_t t = now_s();
+        if (t != logged_s) {
+            ESP_LOGW(TAG, "Notify failed (handle=%d): %d, %lu since the last report", conn, rc,
+                     (unsigned long)failed);
+            logged_s = t;
+            failed = 0;
+        }
         return ESP_FAIL;
     }
     return ESP_OK;

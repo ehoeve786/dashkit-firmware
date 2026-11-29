@@ -183,13 +183,16 @@ static void wiper_off_on_frame(automation_t *self, const can_tagged_frame_t *fra
 
     if (s_armed) {
         s_armed = false;
-        // ADAS on: DAS_lssState LKA (2) or above. In CAN logs of a legacy
-        // Model Y it is so for 99.9% of the time openpilot is engaged and 0.3%
-        // of the time it isn't. DAS_accState is not usable here: it reads
-        // ACC_ON for long stretches with openpilot off (42% of that time).
-        double lss;
-        bool adas_on = can_get(0, "DAS_status2", "DAS_lssState", &lss, false) == ESP_OK
-                       && lss >= 2.0;
+        // ADAS on: TACC engaged (DAS_accState ACC_HOLD 3 / ACC_ON 4; with
+        // openpilot the car only ever sees TACC) or Autosteer engaged
+        // (DAS_autopilotState ACTIVE_NOMINAL/RESTRICTED/NAV 3-5). DAS_lssState
+        // is the lane safety system (LKA/ELK interventions, 7 = OFF), not this.
+        double acc, ap;
+        bool tacc = can_get(0, "DAS_control", "DAS_accState", &acc, false) == ESP_OK
+                    && (acc == 3.0 || acc == 4.0);
+        bool autosteer = can_get(0, "DAS_status", "DAS_autopilotState", &ap, false) == ESP_OK
+                         && ap >= 3.0 && ap <= 5.0;
+        bool adas_on = tacc || autosteer;
         if (s_enabled && adas_on && s_car_frame_sem && !s_seq_running) {
             ESP_LOGW(TAG, "DAS_wiperSpeed OFF->AUTO with ADAS on, triggering");
             s_seq_running = true;

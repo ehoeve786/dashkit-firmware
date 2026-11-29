@@ -15,7 +15,7 @@
 #include "tesla_ble_adapter.h"
 #include "tesla_ble_client.h"
 #include "tesla_pairing.h"
-#include "wifi_link.h"
+#include "usb_log.h"
 
 #include "esp_log.h"
 #include "esp_ota_ops.h"
@@ -134,8 +134,8 @@ void app_main(void)
     }
     ESP_ERROR_CHECK(err);
 
-    // First, so the Wi-Fi link's log has the whole boot when Wi-Fi was left on
-    wifi_link_init();
+    // First, so the log on USB has the whole boot
+    usb_log_init();
     ESP_LOGI(TAG, "DashKit firmware starting... (reset reason=%d)",
              (int)esp_reset_reason());
 

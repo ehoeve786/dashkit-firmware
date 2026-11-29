@@ -6,7 +6,6 @@
 #include "vehicle_control.h"
 #include "dbc.h"
 #include "mcp251xfd.h"
-#include "wifi_link.h"
 #include "firmware_update.h"
 #include "esp_system.h"
 #include "esp_app_desc.h"
@@ -78,8 +77,9 @@ static void route_report_cb(void *arg)
 //       them), which are switched on while the app is there; and once a second
 //       "H,<armed>,<sent>,<refused>,<expired>,<queue drops>,<write drops>". To the comma 3X and the app: "E,<bus>,<id>,<hex>"
 //       for each frame the DashKit sent (its controllers don't hear their own), and once a second the metrics
-//       ("M", see can_manager_metrics, then ",0,<free heap KB>") and the build ("V,<date> <time>"), with the
-//       firmware log as "G"/"g" lines (wifi_link.c).
+//       ("M,<cpu0 %>,<cpu1 %>,<bus0 load %>,<bus1 load %>,<bus0 fps>,<bus1 fps>,<bus0 FIFO overflows>,<bus1 FIFO
+//       overflows>,<capture queue drops>,<USB write drops>,0,0,<free heap KB>": the totals since boot; the zeros were Wi-Fi's) and the build ("V,<date> <time>"), with the
+//       firmware log as "G"/"g" lines (usb_log.c).
 #define SENT_BUS_FLAG 0x20   // c3x_frame_t.bus: a frame the DashKit sent
 #define COMMA_ID 0x7F0
 typedef struct { uint32_t id, time; uint8_t bus, dlc, ext, data[8]; } c3x_frame_t;
@@ -90,16 +90,12 @@ static volatile uint32_t s_c3x_qdrop, s_c3x_wdrop;
 static volatile bool    s_host_all;    // the CanPilot app asked for every frame
 static volatile bool    s_host_up;     // it is there: streaming or armed to transmit
 static volatile bool    s_host_usb;    // it is on the USB port: the "H" and "D" lines go there
-static volatile bool    s_host_wifi;   // it is on the Wi-Fi link: everything the USB port's app gets goes there too
-static volatile uint32_t s_wifi_drop;  // lines the Wi-Fi link had no room for
 static volatile uint32_t s_bus_frames[2], s_bus_bits[2];  // for the metrics: frames and their bits on the wire
 static volatile bool    s_host_armed;
 typedef struct { char text[32]; } host_line_t;
-static QueueHandle_t    s_host_line_q; // transmit lines from BLE and "L" lines from Wi-Fi, for the lanes task
+static QueueHandle_t    s_host_line_q; // transmit lines from BLE, for the lanes task
 static volatile uint8_t s_bus_err[2][3];   // TEC, REC, flags of the last CAN_DIAG_ID_BUS_ERR record
 static volatile bool    s_bus_err_seen[2];
-static char             s_metrics[160];   // the last "M" line (without the Wi-Fi fields), made each second
-static portMUX_TYPE     s_metrics_mux = portMUX_INITIALIZER_UNLOCKED;
 static int metrics_now(char *out, size_t size);
 
 static bool c3x_line(char *in, int len)
@@ -143,50 +139,6 @@ static int a_line(char *o, const c3x_frame_t *f)
 }
 
 /*
- * Frames for the Wi-Fi app, packed (wifi_link.h): about 10 bytes a frame instead of 34 as text, so both buses fit
- * through a radio shared with BLE. An item is 'B', the first frame's time (µs since boot, u32 LE), then per frame
- * (all LE): a u16 (bit 15 bus, bits 11-14 the length, 15 for extended or 14 for one the DashKit sent, bits 0-10 the
- * id), the µs since the frame before (u8, or 255 and a u16), for an extended frame its length (u8), for a sent one
- * its length with bit 6 for extended (u8), then for either extended kind the id (u32), then the data. An item ends
- * before a frame that wouldn't fit or comes 65 ms or more after the one before (or before it: the buses' tasks race).
- */
-static uint8_t  s_packed[1400];   // with the sequence number still one unsplit UDP datagram (1472)
-static int      s_packed_len, s_packed_frames;
-static uint32_t s_packed_start, s_packed_last;
-
-static void packed_flush(void)
-{
-    if (s_packed_len && !wifi_link_send((const char *)s_packed, s_packed_len)) s_wifi_drop += s_packed_frames;
-    s_packed_len = s_packed_frames = 0;
-}
-
-static void packed_add(const c3x_frame_t *f)
-{
-    uint32_t gap = f->time - s_packed_last;
-    if (s_packed_len && (gap > 0xFFFF || s_packed_len + 7 + (f->ext ? 4 : 0) + f->dlc > (int)sizeof(s_packed))) packed_flush();
-    if (!s_packed_len) {
-        s_packed[0] = 'B';
-        memcpy(s_packed + 1, &f->time, 4);
-        s_packed_start = s_packed_last = f->time;
-        s_packed_len = 5;
-        gap = 0;
-    }
-    uint8_t *p = s_packed + s_packed_len;
-    bool sent = f->bus & SENT_BUS_FLAG;
-    uint16_t head = (f->bus & 1) << 15 | (sent ? 14 : f->ext ? 15 : f->dlc) << 11 | (f->ext ? 0 : f->id & 0x7FF);
-    *p++ = head; *p++ = head >> 8;
-    if (gap < 255) *p++ = gap;
-    else { *p++ = 255; *p++ = gap; *p++ = gap >> 8; }
-    if (sent) *p++ = f->dlc | (f->ext ? 0x40 : 0);
-    else if (f->ext) *p++ = f->dlc;
-    if (f->ext) for (int i = 0; i < 4; i++) *p++ = f->id >> (8 * i);
-    memcpy(p, f->data, f->dlc);
-    s_packed_len = p + f->dlc - s_packed;
-    s_packed_last = f->time;
-    s_packed_frames++;
-}
-
-/*
  * The USB driver keeps 1 KB and loses what comes past it (and flash writes stall the reader), so the app sends the
  * image USB_CHUNK bytes at a time, each after a "K" line: one before the first read, then one per chunk taken.
  */
@@ -223,7 +175,7 @@ static void lanes_task(void *arg)
     c3x_frame_t f;
     char b[48], in[48];
     int il = 0;
-    int64_t last_c = 0, last_s = 0, last_a = 0, last_l = 0, last_h = 0, last_u = 0, last_w = 0, last_m = 0;
+    int64_t last_c = 0, last_s = 0, last_a = 0, last_l = 0, last_h = 0, last_u = 0, last_m = 0;
     host_line_t ble_line;
     bool diag_before = false;
     for (;;) {
@@ -256,17 +208,12 @@ static void lanes_task(void *arg)
             // The app is there: it also gets the diagnostic records, as "D" lines.
             s_host_armed = host_tx_armed((uint32_t)(now / 1000));
             s_host_usb = last_u && now - last_u < 2000000;
-            s_host_wifi = last_w && now - last_w < 2000000;
             bool up = s_host_all || s_host_armed;
             if (up && !s_host_up) { diag_before = can_diag_enabled(); can_diag_set_enabled(true); }
             if (!up && s_host_up) can_diag_set_enabled(diag_before);
             s_host_up = up;
         }
-        while (xQueueReceive(s_host_line_q, &ble_line, 0) == pdTRUE) {
-            if (!strcmp(ble_line.text, "L,1")) last_w = last_l = now;
-            else if (!strcmp(ble_line.text, "L,0")) last_l = last_w = 0;
-            else host_tx_line(ble_line.text, (uint32_t)(now / 1000));
-        }
+        while (xQueueReceive(s_host_line_q, &ble_line, 0) == pdTRUE) host_tx_line(ble_line.text, (uint32_t)(now / 1000));
         // Frames the app asked to have transmitted, each at a moment that is safe for it.
         uint8_t tx_bus;
         can_frame_t tx_frame;
@@ -276,39 +223,29 @@ static void lanes_task(void *arg)
             last_s = now;
             n = snprintf(out, sizeof(out), "S,%lu,%lu\n", (unsigned long)s_c3x_qdrop, (unsigned long)s_c3x_wdrop);
         }
-        if ((s_host_usb || s_host_wifi) && now - last_h >= 1000000) {
+        if (s_host_usb && now - last_h >= 1000000) {
             last_h = now;
             const host_tx_stats_t *tx = host_tx_stats();
             n += snprintf(out + n, sizeof(out) - n, "H,%d,%lu,%lu,%lu,%lu,%lu\n", host_tx_armed((uint32_t)(now / 1000)), (unsigned long)tx->sent,
                           (unsigned long)tx->refused, (unsigned long)tx->expired, (unsigned long)s_c3x_qdrop, (unsigned long)s_c3x_wdrop);
         }
-        if (now - last_m >= 1000000) {   // the metrics, once a second for whoever asks (USB here, Wi-Fi in wifi_link.c)
+        if (now - last_m >= 1000000) {   // the metrics, once a second for whoever asks
             last_m = now;
-            char m[sizeof(s_metrics)];
-            metrics_now(m, sizeof(m));
-            taskENTER_CRITICAL(&s_metrics_mux);
-            memcpy(s_metrics, m, sizeof(m));
-            taskEXIT_CRITICAL(&s_metrics_mux);
+            char m[160];
+            metrics_now(m, sizeof(m));   // every second even with nobody listening: the next line covers one second
             if (can_manager_usb_listener()) {
                 const esp_app_desc_t *app = esp_app_get_description();
                 n += snprintf(out + n, sizeof(out) - n, "%s,0,%u\nV,%s %s\n", m, (unsigned)(esp_get_free_heap_size() / 1024), app->date, app->time);
             }
         }
-        // USB as before, unless only the Wi-Fi app wants the lines (nobody would read them there). The Wi-Fi app
-        // gets its frames packed, and the status and diagnostic lines as text (when USB has them, it doesn't).
-        bool usb = s_c3x_up || s_host_usb || !s_host_wifi;
         // 10 ms wait when idle: ~350 C3X lines/s come in
         if (xQueueReceive(s_c3x_q, &f, n ? 0 : pdMS_TO_TICKS(10)) == pdTRUE) {
             do {
-                bool diag = f.bus & CAN_DIAG_BUS_FLAG;
-                if (usb || diag) { n += a_line(out + n, &f); lines++; }
-                if (s_host_wifi && !diag) packed_add(&f);
+                n += a_line(out + n, &f);
+                lines++;
             } while (n < (int)sizeof(out) - 48 && xQueueReceive(s_c3x_q, &f, 0) == pdTRUE);
         }
-        if (n && usb && usb_serial_jtag_write_bytes(out, n, 0) != n) s_c3x_wdrop += lines;
-        if (n && !usb && !wifi_link_send(out, n)) s_wifi_drop += lines;
-        // full datagrams, not one per pass: small ones used up Wi-Fi's transmit buffers (~225/s for ~70 KB/s)
-        if ((int32_t)((uint32_t)now - s_packed_start) > 20000) packed_flush();
+        if (n && usb_serial_jtag_write_bytes(out, n, 0) != n) s_c3x_wdrop += lines;
     }
 }
 
@@ -377,7 +314,7 @@ esp_err_t can_manager_init(void)
         return ESP_ERR_NO_MEM;
     }
     usb_serial_jtag_driver_config_t usj = { .tx_buffer_size = 8192, .rx_buffer_size = 1024 };
-    s_c3x_q = xQueueCreate(384, sizeof(c3x_frame_t));   // ~70 ms of both buses at full load; 3 KB less than 512 for Wi-Fi
+    s_c3x_q = xQueueCreate(384, sizeof(c3x_frame_t));   // ~70 ms of both buses at full load
     s_host_line_q = xQueueCreate(16, sizeof(host_line_t));
     if (!s_c3x_q || !s_host_line_q || usb_serial_jtag_driver_install(&usj) != ESP_OK || xTaskCreate(lanes_task, "lanes", 3072, NULL, 1, NULL) != pdPASS) {
         return ESP_ERR_NO_MEM;
@@ -444,7 +381,7 @@ esp_err_t can_manager_send(uint8_t bus_id, const can_frame_t *frame)
             if (!s_interfaces[i]->send) return ESP_ERR_NOT_SUPPORTED;
             esp_err_t err = s_interfaces[i]->send(s_interfaces[i], frame);
             // what it sent, for the comma 3X and the app: the controllers don't receive their own frames
-            if (err == ESP_OK && bus_id < 2 && (s_c3x_up || s_host_usb || s_host_wifi)) {
+            if (err == ESP_OK && bus_id < 2 && (s_c3x_up || s_host_usb)) {
                 can_tagged_frame_t sent = { .bus_id = bus_id | SENT_BUS_FLAG, .frame = *frame };
                 c3x_queue(&sent);
             }
@@ -463,7 +400,7 @@ esp_err_t can_manager_inject_unfiltered(const can_tagged_frame_t *frame)
         for (int i = 0; i < 3; i++) s_bus_err[bus][i] = frame->frame.data[i];
         s_bus_err_seen[bus] = true;
     }
-    if ((s_host_usb || s_host_wifi) && (frame->bus_id & CAN_DIAG_BUS_FLAG)) c3x_queue(frame);   // diagnostic records, to the app on USB or Wi-Fi too
+    if (s_host_usb && (frame->bus_id & CAN_DIAG_BUS_FLAG)) c3x_queue(frame);   // diagnostic records, to the app on USB too
     can_tagged_frame_t stamped = *frame;
     stamped.timestamp_us = (uint32_t)esp_timer_get_time();
     return xQueueSend(s_rx_queue, &stamped, 0) == pdTRUE ? ESP_OK : ESP_ERR_NO_MEM;
@@ -504,23 +441,7 @@ int can_manager_host_status(char *out, size_t size)
     return n < 0 ? 0 : (size_t)n < size ? n : (int)size - 1;
 }
 
-bool can_manager_wifi_line(const char *line)
-{
-    host_line_t l;
-    if (!s_host_line_q || (strcmp(line, "L,1") && strcmp(line, "L,0"))) return false;
-    strcpy(l.text, line);
-    return xQueueSend(s_host_line_q, &l, 0) == pdTRUE;
-}
-
 bool can_manager_usb_listener(void) { return s_c3x_up || s_host_usb; }
-
-int can_manager_metrics(char *out, size_t size)
-{
-    taskENTER_CRITICAL(&s_metrics_mux);
-    int n = snprintf(out, size, "%s", s_metrics);
-    taskEXIT_CRITICAL(&s_metrics_mux);
-    return n < 0 ? 0 : (size_t)n < size ? n : (int)size - 1;
-}
 
 static int metrics_now(char *out, size_t size)
 {
@@ -541,6 +462,6 @@ static int metrics_now(char *out, size_t size)
     }
     int n = snprintf(out, size, "M,%u,%u,%u,%u,%u,%u,%lu,%lu,%lu,%lu,%lu", busy[0], busy[1], load[0], load[1], fps[0], fps[1],
                      (unsigned long)mcp251xfd_rx_overflows(0), (unsigned long)mcp251xfd_rx_overflows(1),
-                     (unsigned long)s_c3x_qdrop, (unsigned long)s_c3x_wdrop, (unsigned long)s_wifi_drop);
+                     (unsigned long)s_c3x_qdrop, (unsigned long)s_c3x_wdrop, 0ul);   // Wi-Fi drops: no Wi-Fi any more
     return n < 0 ? 0 : (size_t)n < size ? n : (int)size - 1;
 }

@@ -26,6 +26,7 @@ idf_component_register(
         "can/mcp251xfd.c"
         "can/mcp251xfd_stream.c"
         "can/can_manager.c"
+        "can/usb_log.c"
         "can/can_filter.c"
         "can/can_diag.c"
         "can/host_tx.c"
@@ -45,7 +46,6 @@ idf_component_register(
         "ble/ble_ota.c"
         "ble/ble_appchan.c"
         "ble/ble_stream.c"
-        "wifi/wifi_link.c"
         "firmware_update.c"
         ${TESLA_SRCS}
         ${BTHOME_SRCS}
@@ -58,7 +58,6 @@ idf_component_register(
         "ble"
         "bthome"
         "tesla"
-        "wifi"
     REQUIRES
         driver
         esp_adc
@@ -67,10 +66,6 @@ idf_component_register(
         esp_timer
         app_update
         efuse
-        esp_wifi
-        esp_netif
-        esp_event
-        lwip
         # Tesla vehicle-command protocol component (committed nanopb bindings +
         # crypto/session/protobuf-build). mbedtls is an explicit dependency of
         # the main component because the Tesla client drives the crypto layer.

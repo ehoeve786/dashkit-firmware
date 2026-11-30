@@ -91,7 +91,7 @@ static void battery_preheat_on_tick(automation_t *self)
         follow = (can_follow_t){ 0 };
         return;
     }
-    if (!can_follow_due("UI_tripPlanning", 1000000, &follow)) {
+    if (!can_follow_due("UI_tripPlanning", &follow)) {
         return;
     }
 

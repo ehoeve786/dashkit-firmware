@@ -18,7 +18,6 @@ static const char *TAG = "touch_enable_auto_high_beam";
 #define HIGH_BEAM_DAS_AUTO  3
 #define BODY_CONTROL_MSG    "DAS_bodyControls"
 #define UI_CONTROL_MSG      "UI_vehicleControl"
-#define CONTROL_PERIOD_US   500000  // the car sends both every 500 ms
 
 typedef enum {
     WAIT_FOR_INACTIVE,
@@ -126,8 +125,8 @@ static void auto_high_beam_on_frame(automation_t *self, const can_tagged_frame_t
 static void auto_high_beam_on_tick(automation_t *self)
 {
     (void)self;
-    if (!s_pending || !can_msg_clear(BODY_CONTROL_MSG, CONTROL_PERIOD_US) ||
-        !can_msg_clear(UI_CONTROL_MSG, CONTROL_PERIOD_US)) {
+    if (!s_pending || !can_msg_clear(BODY_CONTROL_MSG) ||
+        !can_msg_clear(UI_CONTROL_MSG)) {
         return;
     }
     s_pending = false;

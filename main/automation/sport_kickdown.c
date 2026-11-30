@@ -35,8 +35,7 @@ static const char *TAG = "sport_kd";
 #define THRESHOLD_MAX_PCT      95
 #define RELEASE_HYST_PCT       10
 
-#define INJECT_MS      2    // poll: ours replaces the car's frame within this (can_follow_due)
-#define PT_PERIOD_US   500000   // the car sends 0x334 every 500 ms
+#define INJECT_MS      2    // check every 2 ms, so ours goes out within 2 ms after the car's frame
 #define TX_LOG_EVERY   4
 
 #define NVS_NAMESPACE     "sport_kd"
@@ -225,7 +224,7 @@ static void inject_task(void *arg)
     while (true) {
         if (s_active) {
             can_frame_t f;
-            if (!can_follow_due(PT_MSG, PT_PERIOD_US, &follow)) {
+            if (!can_follow_due(PT_MSG, &follow)) {
                 // not yet: right after the car's next frame
             } else if (can_frame_live(PT_BUS, PT_MSG, &f) != ESP_OK) {
                 stop_injection("live frame lost");

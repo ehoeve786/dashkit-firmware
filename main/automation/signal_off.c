@@ -16,7 +16,6 @@ static const char *TAG = "signal_off";
 #define LAMP_BUS     1
 #define GEAR_P       1
 #define LIT_HOLD_US  (1000 * 1000)   // a blinking lamp is dark ~0.35 s at a time
-#define BODY_PERIOD_US 500000   // the car sends DAS_bodyControls every 500 ms
 #define TRIES        3               // cancels, 1 s apart, while the lamp keeps blinking
 #define NVS_NS       "signal_off"
 
@@ -63,7 +62,7 @@ static void signal_off_tick(automation_t *self)
     if (gear >= 0) s_gear = gear;
     if (gear != GEAR_P || left == right) s_tries = 0;     // moved off P, signal stopped, or hazards
     if (s_tries == 0 || now < s_next_us) return;
-    if (!can_msg_clear("DAS_bodyControls", BODY_PERIOD_US)) return;   // the car's frame is due: next tick
+    if (!can_msg_clear("DAS_bodyControls")) return;   // the car's frame is due: try again next tick
 
     // Continue the car's own counter so the frame isn't dropped as a repeat; the live frame keeps every other
     // request (headlights, wipers, hazards) as Autopilot last sent it.

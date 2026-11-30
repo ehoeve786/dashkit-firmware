@@ -25,8 +25,7 @@ static const char *TAG = "ac_swing";
 #define X_MIN_RAW     0
 #define X_MAX_RAW     200
 #define SWEEP_MS      8000   // full intensity, one direction
-#define INJECT_MS     2      // poll: ours replaces the car's frame within this (can_follow_due)
-#define VENT_PERIOD_US 500000  // the car idles at 2 Hz
+#define INJECT_MS     2      // check every 2 ms, so ours goes out within 2 ms after the car's frame
 #define BASE_STALE_US (5 * 1000 * 1000)
 #define MAX_ON_US     (30LL * 60 * 1000 * 1000)
 
@@ -282,7 +281,7 @@ static void inject_task(void *arg)
         if (why) {
             set_active(false, why, now);
             follow = (can_follow_t){ 0 };
-        } else if (can_follow_due(VENT_MSG, VENT_PERIOD_US, &follow)) {
+        } else if (can_follow_due(VENT_MSG, &follow)) {
             set_active(true, "on, live vent frame", now);
             uint8_t x = swing_x(now - s_start_us);
             if (s_side != SIDE_PASSENGER) {

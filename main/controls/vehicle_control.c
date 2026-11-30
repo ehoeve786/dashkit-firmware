@@ -26,7 +26,6 @@ static const char *TAG = "veh_ctrl";
 #define REAR_FAN_HIGH       4
 
 #define INJECT_TICK_MS      2   // injector loop period: ours replaces the car's frame within this
-#define UI_PERIOD_US   500000   // the car sends UI_vehicleControl, _vehicleControl2, UI_hvacRequest and UI_chargeRequest every 500 ms
 
 #define GEAR_BUS      0
 #define GEAR_REVERSE  2
@@ -117,7 +116,7 @@ static const vc_command_t *find_command(uint8_t opcode)
 // Hold off while the car's own frame of `msg` is due, so ours doesn't start on top of it.
 static void wait_clear(const char *msg)
 {
-    while (!can_msg_clear(msg, UI_PERIOD_US)) {
+    while (!can_msg_clear(msg)) {
         vTaskDelay(1);
     }
 }
@@ -314,7 +313,7 @@ static void injector_step(injector_t *inj)
 {
     int target = inj->target;
     if (target < 0) return;
-    if (!can_follow_due(inj->msg, UI_PERIOD_US, &inj->follow)) return;
+    if (!can_follow_due(inj->msg, &inj->follow)) return;
     if (injector_externally_changed(inj)) {
         ESP_LOGI(TAG, "%s: bus changed from baseline %d, stop injecting",
                  inj->name, inj->baseline);

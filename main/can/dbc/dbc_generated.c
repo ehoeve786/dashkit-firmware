@@ -356,7 +356,7 @@ const dbc_signal_t g_dbc_signals[DBC_SIGNAL_COUNT] = {
 };
 
 const dbc_message_t g_dbc_messages[DBC_MESSAGE_COUNT] = {
-    { "SCCM_leftStalk", 0x249, 3, 1, 0, 6, DBC_CKSUM_TESLA_BYTESUM, 0, 1, 100 },
+    { "SCCM_leftStalk", 0x249, 3, 1, 0, 6, DBC_CKSUM_TESLA_BYTESUM, 0, 1, 50 },
     { "VCLEFT_switchStatus", 0x3C2, 8, 1, 6, 62, DBC_CKSUM_NONE, -1, -1, 50 },
     { "DAS_bodyControls", 0x3E9, 8, 1, 68, 13, DBC_CKSUM_TESLA_BYTESUM, 80, 79, 500 },
     { "UI_status2", 0x3DF, 8, 1, 81, 12, DBC_CKSUM_NONE, -1, -1, 0 },

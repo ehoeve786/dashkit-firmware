@@ -247,8 +247,11 @@ static void door_unlatch(uint16_t door)
     s_unlatch_id = f.id;
     TickType_t end = xTaskGetTickCount() + pdMS_TO_TICKS(UNLATCH_HOLD_MS);
     while ((int32_t)(end - xTaskGetTickCount()) > 0) {
-        // A full TX FIFO (busy bus) just costs one frame; keep the hold going.
-        can_frame_send(VC_BUS, "VCSEC_requests", &f);
+        // Not while the car's next frame is due. A full TX FIFO (busy bus) just
+        // costs one frame; keep the hold going.
+        if (can_msg_clear("VCSEC_requests")) {
+            can_frame_send(VC_BUS, "VCSEC_requests", &f);
+        }
         xSemaphoreTake(s_unlatch_sem, pdMS_TO_TICKS(UNLATCH_FILL_MS));
     }
     s_unlatch_id = 0;

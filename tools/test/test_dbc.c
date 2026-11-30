@@ -246,12 +246,13 @@ int main(void)
     {
         const char *sent[] = { "UI_vehicleControl", "UI_vehicleControl2", "UI_hvacRequest", "UI_chargeRequest",
                                "UI_powertrainControl", "UI_ventPanelControlRequest", "UI_tripPlanning",
-                               "DAS_bodyControls" };
+                               "DAS_bodyControls", "VCSEC_requests", "SCCM_leftStalk", "VCLEFT_switchStatus" };
         for (size_t i = 0; i < sizeof(sent) / sizeof(sent[0]); i++) {
             dbc_msg_t m = dbc_msg(sent[i]);
             CHECK(m >= 0 && g_dbc_messages[m].period_ms > 0, "%s has a period", sent[i]);
         }
         CHECK(g_dbc_messages[dbc_msg("UI_tripPlanning")].period_ms == 1000, "UI_tripPlanning: 1000 ms from the manifest");
+        CHECK(g_dbc_messages[dbc_msg("SCCM_leftStalk")].period_ms == 50, "SCCM_leftStalk: 50 ms from the manifest");
     }
 
     printf("\n%s\n", g_fail ? "TESTS FAILED" : "ALL TESTS PASSED");

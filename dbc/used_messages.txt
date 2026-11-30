@@ -26,7 +26,7 @@
 # CAN filter of its own.
 
 # ---- Firmware-decoded messages (all on the vehicle bus) ----
-SCCM_leftStalk        1 decode   # wiper-off: left-stalk wiper button + counter/checksum
+SCCM_leftStalk        1 decode 50    # wiper-off: left-stalk wiper button + counter/checksum
 VCLEFT_switchStatus   1 both     # wiper-off scroll-tick; also app: buckle status
 DAS_bodyControls      1 decode   # wiper-off: DAS_wiperSpeed trigger; signal off in Park: turn signal cancel
 UI_status2            1 decode   # multi-finger: UI_activeTouchPoints

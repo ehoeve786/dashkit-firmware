@@ -23,6 +23,7 @@ idf_component_register(
     SRCS
         "main.c"
         "led.c"
+        "features.c"
         "can/mcp251xfd.c"
         "can/mcp251xfd_stream.c"
         "can/can_manager.c"

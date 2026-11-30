@@ -1,5 +1,6 @@
 #include "automation_manager.h"
 #include "automation.h"
+#include "feature_rows.h"
 #include "can_manager.h"
 
 #include "esp_log.h"
@@ -8,32 +9,26 @@
 
 static const char *TAG = "auto_mgr";
 
-// The central registry: the one place edited to add or remove an automation.
-// Each automation lives in its own .c file and defines a single automation_t;
-// list it here (and in main/CMakeLists.txt SRCS) to activate it.
-extern automation_t wiper_off_automation;
-extern automation_t auto_high_beam_automation;
-extern automation_t multi_finger_automation;
-extern automation_t battery_preheat_automation;
-extern automation_t climate_keep_automation;
-extern automation_t sport_kickdown_automation;
-extern automation_t ac_swing_automation;
-extern automation_t signal_off_automation;
+// The list of automations is g_automations in main/features.c.
+#define AUTOMATION_COUNT ((int)g_automation_count)
 
-static automation_t *const g_automations[] = {
-    &wiper_off_automation,
-    &auto_high_beam_automation,
-    &multi_finger_automation,
-    &battery_preheat_automation,
-    &climate_keep_automation,
-    &sport_kickdown_automation,
-    &ac_swing_automation,
-    &signal_off_automation,
-};
-static const int g_automation_count =
-    (int)(sizeof(g_automations) / sizeof(g_automations[0]));
+#define AM_MAX_AUTOMATIONS  16
 
-#define AM_MAX_AUTOMATIONS  12
+static bool automation_takes(const automation_t *au, uint8_t opcode)
+{
+    for (int i = 0; i < au->opcode_count; i++) {
+        if (au->opcodes[i] == opcode) return true;
+    }
+    return false;
+}
+
+bool automation_manager_takes(uint8_t opcode)
+{
+    for (int a = 0; a < AUTOMATION_COUNT; a++) {
+        if (automation_takes(g_automations[a], opcode)) return true;
+    }
+    return false;
+}
 
 static void tick_cb(void *arg)
 {
@@ -50,13 +45,13 @@ esp_err_t automation_manager_init(void)
         return ESP_OK;
     }
 
-    if (g_automation_count > AM_MAX_AUTOMATIONS) {
+    if (AUTOMATION_COUNT > AM_MAX_AUTOMATIONS) {
         ESP_LOGE(TAG, "too many automations (%d > %d)",
-                 g_automation_count, AM_MAX_AUTOMATIONS);
+                 AUTOMATION_COUNT, AM_MAX_AUTOMATIONS);
         return ESP_ERR_NO_MEM;
     }
 
-    for (int a = 0; a < g_automation_count; a++) {
+    for (int a = 0; a < AUTOMATION_COUNT; a++) {
         automation_t *au = g_automations[a];
 
         if (au->init) {
@@ -84,14 +79,26 @@ esp_err_t automation_manager_init(void)
                  au->name, au->tick_period_ms);
     }
 
-    ESP_LOGI(TAG, "initialized %d automations", g_automation_count);
+    // Two automations taking one opcode would both act on it.
+    for (int a = 0; a < AUTOMATION_COUNT; a++) {
+        for (int i = 0; i < g_automations[a]->opcode_count; i++) {
+            for (int b = a + 1; b < AUTOMATION_COUNT; b++) {
+                if (automation_takes(g_automations[b], g_automations[a]->opcodes[i])) {
+                    ESP_LOGE(TAG, "opcode 0x%02X is taken by %s and %s", g_automations[a]->opcodes[i],
+                             g_automations[a]->name, g_automations[b]->name);
+                }
+            }
+        }
+    }
+
+    ESP_LOGI(TAG, "initialized %d automations", AUTOMATION_COUNT);
     return ESP_OK;
 }
 
 void automation_manager_on_frame(const can_tagged_frame_t *frame)
 {
     if (CAN_LISTEN_ONLY) return;
-    for (int a = 0; a < g_automation_count; a++) {
+    for (int a = 0; a < AUTOMATION_COUNT; a++) {
         automation_t *au = g_automations[a];
         if (au->on_frame) {
             au->on_frame(au, frame);
@@ -102,9 +109,9 @@ void automation_manager_on_frame(const can_tagged_frame_t *frame)
 void automation_manager_config(uint8_t opcode, uint16_t value)
 {
     if (CAN_LISTEN_ONLY) return;
-    for (int a = 0; a < g_automation_count; a++) {
+    for (int a = 0; a < AUTOMATION_COUNT; a++) {
         automation_t *au = g_automations[a];
-        if (au->on_config) {
+        if (au->on_config && automation_takes(au, opcode)) {
             au->on_config(au, opcode, value);
         }
     }

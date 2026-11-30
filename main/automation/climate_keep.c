@@ -281,4 +281,5 @@ automation_t climate_keep_automation = {
     .init           = climate_keep_init,
     .on_frame       = climate_keep_on_frame,
     .on_config      = climate_keep_on_config,
+    AUTOMATION_OPCODES(VC_CMD_CLIMATE_KEEP_ENABLE, VC_CMD_CLIMATE_KEEP_DURATION),
 };

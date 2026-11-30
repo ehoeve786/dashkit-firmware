@@ -255,4 +255,5 @@ automation_t multi_finger_automation = {
     .init           = multi_finger_init,
     .on_frame       = multi_finger_on_frame,
     .on_config      = multi_finger_on_config,
+    AUTOMATION_OPCODES(VC_CMD_MULTI_FINGER_ACTION),
 };

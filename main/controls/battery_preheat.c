@@ -126,4 +126,5 @@ automation_t battery_preheat_automation = {
     .init           = battery_preheat_init,
     .on_tick        = battery_preheat_on_tick,
     .on_config      = battery_preheat_on_config,
+    AUTOMATION_OPCODES(VC_CMD_BATTERY_PREHEAT),
 };

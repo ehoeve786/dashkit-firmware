@@ -273,4 +273,5 @@ automation_t sport_kickdown_automation = {
     .init           = sport_kickdown_init,
     .on_frame       = sport_kickdown_on_frame,
     .on_config      = sport_kickdown_on_config,
+    AUTOMATION_OPCODES(VC_CMD_SPORT_KICKDOWN_ENABLE, VC_CMD_SPORT_KICKDOWN_THRESHOLD),
 };

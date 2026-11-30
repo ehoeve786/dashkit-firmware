@@ -178,4 +178,5 @@ automation_t wiper_off_automation = {
     .init           = wiper_off_init,
     .on_frame       = wiper_off_on_frame,
     .on_config      = wiper_off_on_config,
+    AUTOMATION_OPCODES(VC_CMD_WIPER_OFF_ENABLE),
 };

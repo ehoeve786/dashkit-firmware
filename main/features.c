@@ -4,6 +4,7 @@
 #include "feature_rows.h"
 #include "vehicle_control.h"
 #include "dbc.h"
+#include "automation.h"
 
 #define COUNT(a) (sizeof(a) / sizeof((a)[0]))
 
@@ -49,3 +50,38 @@ const feature_hold_t g_feature_holds[] = {
     { VC_CMD_MIRROR_DIP_TOGGLE, "mirror dip", "UI_vehicleControl", "UI_mirrorDipOnReverse",     mirror_dip_pick, in_reverse },
 };
 const size_t g_feature_hold_count = COUNT(g_feature_holds);
+
+// ---- Rules: when the car does X, send Y ----
+// Row: { app setting opcode, name, { conditions }, msg, sig, value, repeat }
+// e.g. in Park (DI_gear 1), set MSG.SIG to 1 once:
+//   { 0x60, "example", { { "DI_systemStatus", "DI_gear", '=', 1 } }, "MSG", "SIG", 1, 1 },
+const feature_rule_t g_feature_rules[] = {
+};
+const size_t g_feature_rule_count = COUNT(g_feature_rules);
+
+// ---- Automations ----
+// Anything a rule can't express: write an automation_t here (or in its own
+// file under automation/) and list it below. feature_setting_get/set keep its
+// settings across reboots.
+extern automation_t wiper_off_automation;
+extern automation_t auto_high_beam_automation;
+extern automation_t multi_finger_automation;
+extern automation_t battery_preheat_automation;
+extern automation_t climate_keep_automation;
+extern automation_t sport_kickdown_automation;
+extern automation_t ac_swing_automation;
+extern automation_t signal_off_automation;
+extern automation_t rules_automation;
+
+automation_t *const g_automations[] = {
+    &wiper_off_automation,
+    &auto_high_beam_automation,
+    &multi_finger_automation,
+    &battery_preheat_automation,
+    &climate_keep_automation,
+    &sport_kickdown_automation,
+    &ac_swing_automation,
+    &signal_off_automation,
+    &rules_automation,
+};
+const size_t g_automation_count = COUNT(g_automations);

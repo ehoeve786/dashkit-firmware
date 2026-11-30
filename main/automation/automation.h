@@ -10,10 +10,9 @@
 // "a frame arrived" event; on_tick is a periodic poll. There is no subscribe
 // list — read whatever you care about from the cache when called.
 //
-// To add an automation:
-//   1. New .c file defining an automation_t (e.g. `automation_t foo_automation`).
-//   2. One extern + one array entry in automation_registry.c.
-//   3. One SRCS line in main/CMakeLists.txt.
+// To add an automation, edit main/features.c: a rule row for a simple "when
+// the car does X, send Y", or an automation_t written there and listed in
+// g_automations.
 
 #include "can_interface.h"
 
@@ -39,9 +38,18 @@ typedef struct automation {
     void (*on_tick)(struct automation *self);
     void (*on_config)(struct automation *self, uint8_t opcode, uint16_t value);
 
+    // App setting opcodes this automation takes in on_config. Set with
+    // AUTOMATION_OPCODES(...).
+    const uint8_t *opcodes;
+    uint8_t        opcode_count;
+
     // Free-form per-automation state pointer (optional).
     void *state;
 } automation_t;
+
+#define AUTOMATION_OPCODES(...) \
+    .opcodes = (const uint8_t[]){ __VA_ARGS__ }, \
+    .opcode_count = sizeof((const uint8_t[]){ __VA_ARGS__ })
 
 #ifdef __cplusplus
 }

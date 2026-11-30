@@ -329,4 +329,5 @@ automation_t ac_swing_automation = {
     .init           = ac_swing_init,
     .on_frame       = ac_swing_on_frame,
     .on_config      = ac_swing_on_config,
+    AUTOMATION_OPCODES(VC_CMD_AC_SWING_TOGGLE, VC_CMD_AC_SWING_SIDE, VC_CMD_AC_SWING_INTENSITY),
 };

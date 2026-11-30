@@ -93,4 +93,5 @@ automation_t signal_off_automation = {
     .init           = signal_off_init,
     .on_tick        = signal_off_tick,
     .on_config      = signal_off_on_config,
+    AUTOMATION_OPCODES(VC_CMD_SIGNAL_OFF_ENABLE),
 };

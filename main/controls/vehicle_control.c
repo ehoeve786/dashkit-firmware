@@ -58,21 +58,10 @@ typedef struct {
 } hold_state_t;
 static hold_state_t s_holds[MAX_HOLDS];
 
-// Config opcodes are not CAN frames: they route to an automation's on_config.
+// Settings are not CAN frames: they go to the automation that takes them.
 static bool is_config_opcode(uint8_t opcode)
 {
-    return opcode == VC_CMD_BATTERY_PREHEAT ||
-           opcode == VC_CMD_MULTI_FINGER_ACTION ||
-           opcode == VC_CMD_WIPER_OFF_ENABLE ||
-           opcode == VC_CMD_TOUCH_AUTO_HIGH_BEAM_ENABLE ||
-           opcode == VC_CMD_CLIMATE_KEEP_ENABLE ||
-           opcode == VC_CMD_CLIMATE_KEEP_DURATION ||
-           opcode == VC_CMD_SPORT_KICKDOWN_ENABLE ||
-           opcode == VC_CMD_SPORT_KICKDOWN_THRESHOLD ||
-           opcode == VC_CMD_AC_SWING_TOGGLE ||
-           opcode == VC_CMD_AC_SWING_SIDE ||
-           opcode == VC_CMD_AC_SWING_INTENSITY ||
-           opcode == VC_CMD_SIGNAL_OFF_ENABLE;
+    return automation_manager_takes(opcode);
 }
 
 static const feature_command_t *find_command(uint8_t opcode)

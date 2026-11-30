@@ -224,4 +224,5 @@ automation_t auto_high_beam_automation = {
     .on_frame  = auto_high_beam_on_frame,
     .on_tick   = auto_high_beam_on_tick,
     .on_config = auto_high_beam_on_config,
+    AUTOMATION_OPCODES(VC_CMD_TOUCH_AUTO_HIGH_BEAM_ENABLE),
 };

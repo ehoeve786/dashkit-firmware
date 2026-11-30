@@ -117,16 +117,15 @@ static void auto_high_beam_on_frame(automation_t *self, const can_tagged_frame_t
     portEXIT_CRITICAL(&s_lock);
 
     if (send) {
-        s_pending = true;   // sent from the tick, clear of the car's own frames
+        s_pending = true;   // sent from the tick, once the car's frames aren't due
     }
 }
 
-// The hold's frame, once neither message's next car frame is due (can_msg_clear).
+// Sends the hold's frame once neither message's next car frame is due.
 static void auto_high_beam_on_tick(automation_t *self)
 {
     (void)self;
-    if (!s_pending || !can_msg_clear(BODY_CONTROL_MSG) ||
-        !can_msg_clear(UI_CONTROL_MSG)) {
+    if (!s_pending || !can_msg_clear(BODY_CONTROL_MSG) || !can_msg_clear(UI_CONTROL_MSG)) {
         return;
     }
     s_pending = false;
@@ -220,8 +219,8 @@ static void auto_high_beam_on_config(automation_t *self, uint8_t opcode, uint16_
 
 automation_t auto_high_beam_automation = {
     .name      = "auto_high_beam",
-    .tick_period_ms = 2,
     .init      = auto_high_beam_init,
+    .tick_period_ms = 2,
     .on_frame  = auto_high_beam_on_frame,
     .on_tick   = auto_high_beam_on_tick,
     .on_config = auto_high_beam_on_config,

@@ -25,7 +25,7 @@ static const char *TAG = "veh_ctrl";
 #define REAR_FAN_OFF        1
 #define REAR_FAN_HIGH       4
 
-#define INJECT_TICK_MS      2   // injector loop period: ours replaces the car's frame within this
+#define INJECT_TICK_MS      2   // check every 2 ms, so ours goes out within 2 ms after the car's frame
 
 #define GEAR_BUS      0
 #define GEAR_REVERSE  2
@@ -70,10 +70,8 @@ static QueueHandle_t s_queue = NULL;
 static SemaphoreHandle_t s_unlatch_sem = NULL;   // given on each car 0x1F9 while unlatching
 static volatile uint32_t s_unlatch_id = 0;      // 0 = no unlatch in progress
 
-// Continuous RMW injector: overrides one signal on the car's live frame, sent
-// right after each of the car's own frames (can_follow_due), until the car's
-// own value moves away from the baseline captured at start (driver changed it
-// in the UI) or target is cleared.
+// Overrides one signal on the car's live frame, after each of the car's frames,
+// until the driver changes it on the screen or target is cleared.
 typedef struct {
     const char  *name;
     const char  *msg;
@@ -113,7 +111,7 @@ static const vc_command_t *find_command(uint8_t opcode)
     return NULL;
 }
 
-// Hold off while the car's own frame of `msg` is due, so ours doesn't start on top of it.
+// Wait while the car's next frame of `msg` is due, so ours doesn't overlap it.
 static void wait_clear(const char *msg)
 {
     while (!can_msg_clear(msg)) {
@@ -121,8 +119,7 @@ static void wait_clear(const char *msg)
     }
 }
 
-// On the car's live frame, so the other signals in it keep their values; from a
-// zeroed frame only while none has been seen.
+// On the car's live frame, so its other signals keep their values (zeroed until one is seen).
 static void send_burst(const vc_command_t *cmd, uint16_t value)
 {
     ESP_LOGI(TAG, "cmd 0x%02X -> %s.%s = %u", cmd->opcode, cmd->msg, cmd->sig, value);

@@ -35,7 +35,9 @@ def load_manifest(path):
     Each non-comment line is:  NAME  BUS  ROLE  [PERIOD_MS]
       BUS  in {0, 1}
       ROLE in {decode, filter, both}
-    Returns a list of dicts {name, bus, role} in file order.
+      PERIOD_MS  optional: how often the car sends it, when the DBC has no or a
+                 wrong GenMsgCycleTime
+    Returns a list of dicts {name, bus, role, period_ms} in file order.
     """
     entries = []
     with open(path) as f:

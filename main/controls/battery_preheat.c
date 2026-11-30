@@ -7,9 +7,8 @@
 // `AE 50 C8 28 FF 03 00 80` appears right after it, and the BMS/VCFRONT waste-heat
 // request (0x241/0x268) starts ~1 s later (comma rlog, 2026-09-06).
 //
-// Runs on the shared automation esp_timer (tick_period_ms = 2): NO dedicated
-// FreeRTOS task. Right after each of the car's UI_tripPlanning frames, a tick
-// read-modify-writes it and forces the preheat fields via named DBC signals.
+// Runs on the shared automation timer (2 ms tick). After each of the car's
+// UI_tripPlanning frames it rewrites the frame with the preheat fields set.
 
 #include "automation.h"
 #include "battery_preheat.h"
@@ -85,7 +84,7 @@ static void battery_preheat_on_tick(automation_t *self)
         tick = 0;
         report();
     }
-    // One frame after each of the car's (every 1 s), within a tick of it.
+    // Send right after each of the car's frames (every 1 s).
     static can_follow_t follow;
     if (!s_enabled) {
         follow = (can_follow_t){ 0 };

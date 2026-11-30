@@ -35,8 +35,8 @@ static const char *TAG = "climate_keep";
 #define HVAC_KEEP_MODE     1
 
 #define INJECT_MS      2    // check every 2 ms, so ours goes out within 2 ms after the car's frame
-#define TX_LOG_EVERY   4    // ~2 s at one frame per car frame
-#define SHUTOFF_REPS   3    // frames commanding climate OFF at the deadline, one per car frame
+#define TX_LOG_EVERY   4    // log every 4th frame sent (about every 2 s)
+#define SHUTOFF_REPS   3    // climate-off frames sent at the deadline, one after each car frame
 
 // Reject a snapshot older than this: only keep climate that was running as you left.
 #define SNAPSHOT_FRESH_US  (30LL * 1000 * 1000)  // 30 s
@@ -140,9 +140,9 @@ static void climate_keep_init(automation_t *self)
     s_active = false;
     xTaskCreatePinnedToCore(climate_keep_inject_task, "climate_keep_inj", 4096,
                             NULL, 5, NULL, 0);
-    ESP_LOGI(TAG, "climate-keep ready (%s), window=%umin, keep-mode=%d, inject=%dms",
+    ESP_LOGI(TAG, "climate-keep ready (%s), window=%umin, keep-mode=%d",
              s_enabled ? "ENABLED" : "disabled",
-             s_keep_minutes, HVAC_KEEP_MODE, INJECT_MS);
+             s_keep_minutes, HVAC_KEEP_MODE);
 }
 
 static void climate_keep_on_frame(automation_t *self, const can_tagged_frame_t *frame)

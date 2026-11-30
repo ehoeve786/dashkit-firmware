@@ -1,4 +1,5 @@
 #include "vehicle_control.h"
+#include "feature_rows.h"
 #include "dbc.h"
 #include "automation_manager.h"
 #include "ble_server.h"
@@ -20,11 +21,7 @@ static const char *TAG = "veh_ctrl";
 #define VC_RMW_GAP_MS        20
 #define VC_RMW_RELEASE_REPS   5
 
-#define REAR_FAN_AUTO       0
-#define REAR_FAN_OFF        1
-#define REAR_FAN_HIGH       4
-
-#define INJECT_TICK_MS      2   // ours goes out within 2 ms of the car's frame
+#define HOLD_TICK_MS        2   // check every 2 ms, so ours goes out within 2 ms after the car's frame
 
 #define GEAR_BUS      0
 #define GEAR_REVERSE  2
@@ -44,23 +41,6 @@ static const char *TAG = "veh_ctrl";
 #define REASON_RKE          1
 
 typedef struct {
-    uint8_t     opcode;
-    const char *msg;
-    const char *sig;
-    bool        rmw;
-    uint16_t    hold_ms;
-} vc_command_t;
-
-static const vc_command_t s_commands[] = {
-    { VC_CMD_CLOSURE,           "UI_vehicleControl",  "UI_remoteClosureRequest",       false, 0    },
-    { VC_CMD_MIRROR_FOLD,       "UI_vehicleControl",  "UI_mirrorFoldRequest",          false, 0    },
-    { VC_CMD_GLOVEBOX,          "UI_vehicleControl2", "UI_gloveboxRequest",            true,  400  },
-    { VC_CMD_CHARGE_PORT_OPEN,  "UI_chargeRequest",   "UI_openChargePortDoorRequest",  true,  1000 },
-    { VC_CMD_CHARGE_PORT_CLOSE, "UI_chargeRequest",   "UI_closeChargePortDoorRequest", true,  1000 },
-};
-#define VC_COMMAND_COUNT  (sizeof(s_commands) / sizeof(s_commands[0]))
-
-typedef struct {
     uint8_t  opcode;
     uint16_t value;
 } vc_request_t;
@@ -69,19 +49,14 @@ static QueueHandle_t s_queue = NULL;
 static SemaphoreHandle_t s_unlatch_sem = NULL;   // given on each car 0x1F9 while unlatching
 static volatile uint32_t s_unlatch_id = 0;      // 0 = no unlatch in progress
 
-// Overrides one signal on the car's live frame, after each of the car's frames,
-// until the driver changes it on the screen or target is cleared.
+// State of each row in g_feature_holds.
+#define MAX_HOLDS 8
 typedef struct {
-    const char  *name;
-    const char  *msg;
-    const char  *sig;
     can_follow_t follow;
     volatile int target;    // -1 = idle
-    volatile int baseline;  // car's value when injection started, -1 = unknown
-} injector_t;
-
-static injector_t s_rear_fan   = { "rear fan",   "UI_hvacRequest",    "UI_hvacReqSecondRowState", { 0 }, -1, -1 };
-static injector_t s_mirror_dip = { "mirror dip", "UI_vehicleControl", "UI_mirrorDipOnReverse",    { 0 }, -1, -1 };
+    volatile int baseline;  // car's value when the hold started, -1 = unknown
+} hold_state_t;
+static hold_state_t s_holds[MAX_HOLDS];
 
 // Config opcodes are not CAN frames: they route to an automation's on_config.
 static bool is_config_opcode(uint8_t opcode)
@@ -100,14 +75,24 @@ static bool is_config_opcode(uint8_t opcode)
            opcode == VC_CMD_SIGNAL_OFF_ENABLE;
 }
 
-static const vc_command_t *find_command(uint8_t opcode)
+static const feature_command_t *find_command(uint8_t opcode)
 {
-    for (size_t i = 0; i < VC_COMMAND_COUNT; i++) {
-        if (s_commands[i].opcode == opcode) {
-            return &s_commands[i];
+    for (size_t i = 0; i < g_feature_command_count; i++) {
+        if (g_feature_commands[i].opcode == opcode) {
+            return &g_feature_commands[i];
         }
     }
     return NULL;
+}
+
+static int find_hold(uint8_t opcode)
+{
+    for (size_t i = 0; i < g_feature_hold_count && i < MAX_HOLDS; i++) {
+        if (g_feature_holds[i].opcode == opcode) {
+            return (int)i;
+        }
+    }
+    return -1;
 }
 
 // Wait while the car's next frame of `msg` is due, so ours doesn't overlap it.
@@ -119,7 +104,7 @@ static void wait_clear(const char *msg)
 }
 
 // On the car's live frame, so its other signals keep their values (zeroed until one is seen).
-static void send_burst(const vc_command_t *cmd, uint16_t value)
+static void send_burst(const feature_command_t *cmd, uint16_t value)
 {
     ESP_LOGI(TAG, "cmd 0x%02X -> %s.%s = %u", cmd->opcode, cmd->msg, cmd->sig, value);
     for (int i = 0; i < VC_BURST_REPEATS; i++) {
@@ -134,7 +119,7 @@ static void send_burst(const vc_command_t *cmd, uint16_t value)
 // Hold the asserted value on the car's live frame for ~hold_ms (read-modify-
 // write, so unrelated bits in the frame are preserved), then drive it back to 0.
 // With no live frame seen yet (quiet bus), fall back to from-scratch frames.
-static void send_rmw_pulse(const vc_command_t *cmd, uint16_t value)
+static void send_rmw_pulse(const feature_command_t *cmd, uint16_t value)
 {
     int hold_reps = cmd->hold_ms / VC_RMW_GAP_MS;
     if (hold_reps < 1) {
@@ -166,41 +151,36 @@ static void send_rmw_pulse(const vc_command_t *cmd, uint16_t value)
              cmd->msg, cmd->sig, value, cmd->hold_ms, live);
 }
 
-static void rear_fan_toggle(void)
+// A press stops a running hold, else starts one at the row's pick().
+static void hold_toggle(int h)
 {
-    if (s_rear_fan.target >= 0) {
-        ESP_LOGI(TAG, "rear fan: stop injecting (was %d)", s_rear_fan.target);
-        s_rear_fan.target = -1;
+    const feature_hold_t *row = &g_feature_holds[h];
+    hold_state_t *st = &s_holds[h];
+    if (st->target >= 0) {
+        ESP_LOGI(TAG, "%s: stop (was %d)", row->name, st->target);
+        st->target = -1;
+        return;
+    }
+    if (row->keep && !row->keep()) {
+        ESP_LOGI(TAG, "%s: not now, ignoring", row->name);
         return;
     }
     double cur;
-    int target;
-    if (can_get(VC_BUS, s_rear_fan.msg, s_rear_fan.sig, &cur, false) == ESP_OK) {
-        int s = (int)cur;
-        s_rear_fan.baseline = s;
-        target = (s == REAR_FAN_AUTO || s == REAR_FAN_OFF) ? REAR_FAN_HIGH : REAR_FAN_OFF;
-        ESP_LOGI(TAG, "rear fan: bus=%d, inject %d", s, target);
-    } else {
-        s_rear_fan.baseline = -1;  // unknown: injector captures it on first read
-        target = REAR_FAN_HIGH;  // no live frame yet: default to turning it on
-        ESP_LOGW(TAG, "rear fan: no live frame, inject %d", target);
+    int car = can_get(VC_BUS, row->msg, row->sig, &cur, false) == ESP_OK ? (int)cur : -1;
+    int target = row->pick(car);
+    if (target < 0 || target == car) {
+        ESP_LOGW(TAG, "%s: nothing to hold (car %d)", row->name, car);
+        return;
     }
-    s_rear_fan.follow = (can_follow_t){ 0 };
-    s_rear_fan.target = target;
+    st->baseline = car;   // -1: taken from the first frame seen
+    st->follow = (can_follow_t){ 0 };
+    st->target = target;
+    ESP_LOGI(TAG, "%s: car %d, hold %d", row->name, car, target);
 }
 
 // DI_systemStatus and DI_speed arrive at 50-100 Hz while the drive inverter is
 // awake; older than this, the cached gear/speed no longer describes the car.
 #define DI_FRESH_MS 500
-
-static int gear(void)
-{
-    double g;
-    if (!can_msg_fresh("DI_systemStatus", DI_FRESH_MS)) {
-        return -1;
-    }
-    return can_get(GEAR_BUS, "DI_systemStatus", "DI_gear", &g, false) == ESP_OK ? (int)g : -1;
-}
 
 // Pop one door latch. Builds a zero frame (never the car's live bytes, which
 // may carry other requests), sets that door's ClosureRequest + RequestReason
@@ -260,79 +240,49 @@ void vehicle_control_on_frame(const can_tagged_frame_t *frame)
     }
 }
 
-static bool in_reverse(void)
-{
-    return gear() == GEAR_REVERSE;
-}
-
-// Flip the bit relative to what is currently in effect (our injected value if
-// active, else the car's). Injecting the car's own value is pointless, so a
-// toggle back to it just stops the injector. Only meaningful in reverse; the
-// injector drops out on its own once the car leaves reverse.
-static void mirror_dip_toggle(void)
-{
-    if (!in_reverse()) {
-        ESP_LOGI(TAG, "mirror dip: not in reverse, ignoring");
-        return;
-    }
-    double cur;
-    if (can_get(VC_BUS, s_mirror_dip.msg, s_mirror_dip.sig, &cur, false) != ESP_OK) {
-        ESP_LOGW(TAG, "mirror dip: no live UI_vehicleControl frame");
-        return;
-    }
-    int bus = (int)cur;
-    int effective = (s_mirror_dip.target >= 0) ? s_mirror_dip.target : bus;
-    int target = effective ? 0 : 1;
-    if (target == bus) {
-        ESP_LOGI(TAG, "mirror dip: %d -> %d (car's value), stop injecting", effective, target);
-        s_mirror_dip.target = -1;
-        return;
-    }
-    s_mirror_dip.baseline = bus;
-    s_mirror_dip.follow = (can_follow_t){ 0 };
-    s_mirror_dip.target = target;
-    ESP_LOGI(TAG, "mirror dip: %d -> %d", effective, target);
-}
-
-static bool injector_externally_changed(injector_t *inj)
+// True when the driver changed the signal on the screen since the hold started.
+static bool hold_overridden(const feature_hold_t *row, hold_state_t *st)
 {
     double cur;
-    if (can_get(VC_BUS, inj->msg, inj->sig, &cur, false) != ESP_OK) {
+    if (can_get(VC_BUS, row->msg, row->sig, &cur, false) != ESP_OK) {
         return false;
     }
     int v = (int)cur;
-    if (inj->baseline < 0) {
-        inj->baseline = v;
+    if (st->baseline < 0) {
+        st->baseline = v;
         return false;
     }
-    return v != inj->baseline;
+    return v != st->baseline;
 }
 
-static void injector_step(injector_t *inj)
+static void hold_step(int h)
 {
-    int target = inj->target;
+    const feature_hold_t *row = &g_feature_holds[h];
+    hold_state_t *st = &s_holds[h];
+    int target = st->target;
     if (target < 0) return;
-    if (!can_follow_due(inj->msg, &inj->follow)) return;
-    if (injector_externally_changed(inj)) {
-        ESP_LOGI(TAG, "%s: bus changed from baseline %d, stop injecting",
-                 inj->name, inj->baseline);
-        inj->target = -1;
+    if (row->keep && !row->keep()) {
+        ESP_LOGI(TAG, "%s: condition ended, stop", row->name);
+        st->target = -1;
         return;
     }
-    can_send_live(VC_BUS, inj->msg, inj->sig, target, false);
+    if (!can_follow_due(row->msg, &st->follow)) return;
+    if (hold_overridden(row, st)) {
+        ESP_LOGI(TAG, "%s: changed on the car from %d, stop", row->name, st->baseline);
+        st->target = -1;
+        return;
+    }
+    can_send_live(VC_BUS, row->msg, row->sig, target, false);
 }
 
-static void inject_task(void *arg)
+static void hold_task(void *arg)
 {
     (void)arg;
     while (true) {
-        injector_step(&s_rear_fan);
-        if (s_mirror_dip.target >= 0 && !in_reverse()) {
-            ESP_LOGI(TAG, "mirror dip: left reverse, stop injecting");
-            s_mirror_dip.target = -1;
+        for (size_t h = 0; h < g_feature_hold_count && h < MAX_HOLDS; h++) {
+            hold_step((int)h);
         }
-        injector_step(&s_mirror_dip);
-        vTaskDelay(pdMS_TO_TICKS(INJECT_TICK_MS));
+        vTaskDelay(pdMS_TO_TICKS(HOLD_TICK_MS));
     }
 }
 
@@ -348,12 +298,9 @@ static void vehicle_control_task(void *arg)
             ble_server_enter_pairing_mode();
             continue;
         }
-        if (req.opcode == VC_CMD_REAR_FAN_TOGGLE) {
-            rear_fan_toggle();
-            continue;
-        }
-        if (req.opcode == VC_CMD_MIRROR_DIP_TOGGLE) {
-            mirror_dip_toggle();
+        int h = find_hold(req.opcode);
+        if (h >= 0) {
+            hold_toggle(h);
             continue;
         }
         if (req.opcode == VC_CMD_DOOR_UNLATCH) {
@@ -369,12 +316,12 @@ static void vehicle_control_task(void *arg)
             automation_manager_config(req.opcode, req.value);
             continue;
         }
-        const vc_command_t *cmd = find_command(req.opcode);
+        const feature_command_t *cmd = find_command(req.opcode);
         if (!cmd) {
             ESP_LOGW(TAG, "unknown opcode 0x%02X", req.opcode);
             continue;
         }
-        if (cmd->rmw) {
+        if (cmd->hold_ms) {
             send_rmw_pulse(cmd, req.value);
         } else {
             send_burst(cmd, req.value);
@@ -382,20 +329,52 @@ static void vehicle_control_task(void *arg)
     }
 }
 
+// Two rows with one opcode: only the first would ever run.
+static bool opcodes_unique(void)
+{
+    bool ok = true;
+    for (size_t i = 0; i < g_feature_command_count + g_feature_hold_count; i++) {
+        uint8_t a = i < g_feature_command_count ? g_feature_commands[i].opcode
+                                                : g_feature_holds[i - g_feature_command_count].opcode;
+        if (is_config_opcode(a)) {
+            ESP_LOGE(TAG, "opcode 0x%02X in features.c is also an automation setting", a);
+            ok = false;
+        }
+        for (size_t j = i + 1; j < g_feature_command_count + g_feature_hold_count; j++) {
+            uint8_t b = j < g_feature_command_count ? g_feature_commands[j].opcode
+                                                    : g_feature_holds[j - g_feature_command_count].opcode;
+            if (a == b) {
+                ESP_LOGE(TAG, "opcode 0x%02X is in features.c twice", a);
+                ok = false;
+            }
+        }
+    }
+    return ok;
+}
+
 esp_err_t vehicle_control_init(void)
 {
+    if (g_feature_hold_count > MAX_HOLDS) {
+        ESP_LOGE(TAG, "too many holds in features.c (%u > %d)", (unsigned)g_feature_hold_count, MAX_HOLDS);
+    }
+    opcodes_unique();
+    for (int h = 0; h < MAX_HOLDS; h++) {
+        s_holds[h].target = -1;
+        s_holds[h].baseline = -1;
+    }
     s_queue = xQueueCreate(8, sizeof(vc_request_t));
     s_unlatch_sem = xSemaphoreCreateBinary();
     if (!s_queue || !s_unlatch_sem) {
         return ESP_ERR_NO_MEM;
     }
     xTaskCreatePinnedToCore(vehicle_control_task, "veh_ctrl", 4096, NULL, 5, NULL, 0);
-    xTaskCreatePinnedToCore(inject_task, "vc_inject", 4096, NULL, 5, NULL, 0);
+    xTaskCreatePinnedToCore(hold_task, "vc_hold", 4096, NULL, 5, NULL, 0);
     if (CAN_LISTEN_ONLY) {
         ESP_LOGW(TAG, "listen-only build: vehicle controls disabled");
         return ESP_OK;
     }
-    ESP_LOGI(TAG, "vehicle control initialized (%u commands)", (unsigned)VC_COMMAND_COUNT);
+    ESP_LOGI(TAG, "vehicle control initialized (%u commands, %u holds)",
+             (unsigned)g_feature_command_count, (unsigned)g_feature_hold_count);
     return ESP_OK;
 }
 
@@ -409,12 +388,11 @@ esp_err_t vehicle_control_submit(uint8_t opcode, uint16_t value)
         return ESP_OK;
     }
     if (opcode != VC_CMD_ENTER_PAIRING &&
-        opcode != VC_CMD_REAR_FAN_TOGGLE &&
-        opcode != VC_CMD_MIRROR_DIP_TOGGLE &&
         opcode != VC_CMD_REBOOT &&
         opcode != VC_CMD_DOOR_UNLATCH &&
         !is_config_opcode(opcode) &&
-        !find_command(opcode)) {
+        !find_command(opcode) &&
+        find_hold(opcode) < 0) {
         ESP_LOGW(TAG, "reject unknown opcode 0x%02X", opcode);
         return ESP_ERR_INVALID_ARG;
     }

@@ -4,6 +4,7 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include <stdatomic.h>
 #include <string.h>
 
 static const char *TAG = "can_filter";
@@ -30,7 +31,9 @@ static SemaphoreHandle_t  s_lock = NULL;
 #define FILTER_WORDS  64   // 2048 standard ids / 32
 static uint32_t          s_used[FILTER_BUSES][FILTER_WORDS];
 static uint32_t          s_app[2][FILTER_BUSES][FILTER_WORDS];
-static volatile uint8_t  s_app_idx;
+// Readers (CAN RX tasks, possibly on the other core) load this with acquire
+// after the writer has filled s_app[next] and stored the index with release.
+static atomic_uint_least8_t s_app_idx;
 static bool              s_used_built;
 
 static inline bool bit_test(const uint32_t *bits, uint32_t id) { return (bits[id >> 5] >> (id & 31)) & 1u; }
@@ -116,14 +119,14 @@ esp_err_t can_filter_set(const uint8_t *data, size_t len)
         s_count = 0;
     } else {
         // Mirror the list into the set readers are not using, then switch to it.
-        uint8_t next = s_app_idx ^ 1;
+        uint8_t next = (uint8_t)(atomic_load_explicit(&s_app_idx, memory_order_relaxed) ^ 1);
         memset(s_app[next], 0, sizeof(s_app[next]));
         for (size_t i = 0; i < new_count; i++) {
             if (fast_path(s_entries[i].bus_id, s_entries[i].addr)) {
                 bit_set(s_app[next][s_entries[i].bus_id], s_entries[i].addr);
             }
         }
-        s_app_idx = next;
+        atomic_store_explicit(&s_app_idx, next, memory_order_release);
         s_count = new_count;
     }
     xSemaphoreGive(s_lock);
@@ -147,7 +150,10 @@ bool can_filter_should_forward(uint8_t bus_id, uint32_t addr)
 {
     build_used();
     if (!s_lock || s_count == 0) return can_filter_is_used(bus_id, addr);
-    if (fast_path(bus_id, addr)) return bit_test(s_app[s_app_idx][bus_id], addr);
+    if (fast_path(bus_id, addr)) {
+        uint8_t idx = atomic_load_explicit(&s_app_idx, memory_order_acquire);
+        return bit_test(s_app[idx][bus_id], addr);
+    }
 
     xSemaphoreTake(s_lock, portMAX_DELAY);
     size_t count = s_count;

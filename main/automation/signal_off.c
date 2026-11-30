@@ -28,7 +28,12 @@ static int64_t s_next_us;
 static void lamp(int side, const char *msg, const char *sig, int64_t now)
 {
     double v;
-    if (can_get(LAMP_BUS, msg, sig, &v, false) == ESP_OK && v == 1.0) s_lit_us[side] = now;
+    // can_get never expires: only a recently received ON frame may extend the
+    // blink-hold window, otherwise a last-seen ON would look lit forever after
+    // the body controller goes quiet.
+    if (can_msg_fresh(msg, 500) && can_get(LAMP_BUS, msg, sig, &v, false) == ESP_OK && v == 1.0) {
+        s_lit_us[side] = now;
+    }
 }
 
 static void signal_off_init(automation_t *self)

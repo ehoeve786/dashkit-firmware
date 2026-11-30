@@ -188,9 +188,13 @@ static void wiper_off_on_frame(automation_t *self, const can_tagged_frame_t *fra
         // (DAS_autopilotState ACTIVE_NOMINAL/RESTRICTED/NAV 3-5). DAS_lssState
         // is the lane safety system (LKA/ELK interventions, 7 = OFF), not this.
         double acc, ap;
-        bool tacc = can_get(0, "DAS_control", "DAS_accState", &acc, false) == ESP_OK
+        // can_get reads a cache that never expires; don't inject from a stale
+        // "ADAS on" after those messages have stopped.
+        bool tacc = can_msg_fresh("DAS_control", 500)
+                    && can_get(0, "DAS_control", "DAS_accState", &acc, false) == ESP_OK
                     && (acc == 3.0 || acc == 4.0);
-        bool autosteer = can_get(0, "DAS_status", "DAS_autopilotState", &ap, false) == ESP_OK
+        bool autosteer = can_msg_fresh("DAS_status", 500)
+                         && can_get(0, "DAS_status", "DAS_autopilotState", &ap, false) == ESP_OK
                          && ap >= 3.0 && ap <= 5.0;
         bool adas_on = tacc || autosteer;
         if (s_enabled && adas_on && s_car_frame_sem && !s_seq_running) {

@@ -1,7 +1,7 @@
 # DashKit Firmware
 
 [![Discord](https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?logo=discord&logoColor=white)](https://discord.gg/naTZgwVqvA)
-![Version](https://img.shields.io/badge/version-0.3.1-brightgreen)
+![Version](https://img.shields.io/badge/version-0.3.2-brightgreen)
 ![ESP32-S3](https://img.shields.io/badge/ESP32--S3-ESP--IDF%205.4-E7352C?logo=espressif&logoColor=white)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
@@ -30,9 +30,11 @@ DashPilot sends these commands to DashKit, and DashKit turns them into CAN frame
 > Automations run on DashKit itself, so they keep working when the phone isn't connected. Their settings are saved on the device.
 
 - ✋ **Multi-finger gestures**: bind a 3-, 4- or 5-finger tap on the center screen to any [vehicle control](#vehicle-controls).
-- 🌧️ **Auto wiper-off**: turns the wipers fully off when they go from OFF to AUTO. Only acts while lane assist is engaged.
+- 🌧️ **Auto wiper-off**: turns the wipers fully off when they go from OFF to AUTO. Only acts while Autosteer or TACC is engaged.
 - 🏁 **Sport kick-down**: switches the pedal map to Sport while the accelerator is past a set threshold in Drive.
 - ❄️ **Keep climate on**: keeps the cabin conditioned for a set time (1–60 min) after the driver leaves the car.
+- ↪️ **Turn signal off in Park**: shifting into Park with one turn signal blinking cancels it (hazards are left alone). Off by default.
+- 💡 **Touch to re-enable auto high beams**: a long press of the high-beam stalk button re-enables DAS Auto when the car is not already in that mode (uses the Juniper lighting status message).
 
 ## Live data for DashPilot
 

@@ -1,0 +1,143 @@
+# DashKit firmware (`wifi-stream`)
+
+This file lives on `wifi-stream`, the working branch. `main` is the upstream mirror and does not carry it. Do not commit this file onto `main`.
+
+ESP32-S3 firmware for [DashKit](https://cardashkit.com) (CarDashKit): a Tesla controller and dashboard. BLE vehicle-command key plus two CAN buses (chassis and vehicle, each an MCP2518FD). C, ESP-IDF, MIT. Fork of [softwiredtech/dashkit-firmware](https://github.com/softwiredtech/dashkit-firmware). `version.txt` is 0.3.2. The README badge still says 0.3.1, and the README still says the SPI bus is 10 MHz; `main/board.h` on this branch is 16 MHz.
+
+`wifi-stream` tip when this was written: `832389535a`. Fork `main` is `026d3cfe48`. On 2026-12-01 upstream `main` is one commit past that, `b5284bf6f2` (`#122`, revert of wiper-off `#115`). Check again before treating the mains as the same. Leave shared branches un-rewritten.
+
+## Repository structure
+
+ESP-IDF project. `esp-idf/` is a submodule and stays empty until `git submodule update --init`. Gitignored, and not part of the source tree: `build/`, `sdkconfig`, `sdkconfig.old`, `managed_components/`, `dependencies.lock`. Generated C below is committed; regenerate it, do not hand-edit it.
+
+Paths below are this branch. `main` does not have `ble_stream`, `can_diag`, `host_tx`, `usb_log`, or `firmware_update`.
+
+### Root
+
+- `CMakeLists.txt` — project entry (`project(dashkit-firmware)`). Needs `IDF_PATH`.
+- `sdkconfig.defaults` — `esp32s3` at 240 MHz, NimBLE central and peripheral, Tesla BLE on, BTHome off, 16 MB flash, OTA rollback, custom partition table.
+- `partitions.csv` — `nvs`, `otadata`, `phy_init`, `ota_0` and `ota_1` (2 MB each).
+- `version.txt` — version string (0.3.2).
+- `README.md` — product overview and the macOS/Homebrew build steps. Badge and SPI sentence lag this branch.
+- `LICENSE` — MIT.
+- `AGENTS.md` — this file. Working branch only.
+- `.gitmodules` — `esp-idf` from `espressif/esp-idf`.
+- `.gitattributes` — `*.sh` stays LF so Windows checkouts do not break bash.
+- `.gitignore` — the build outputs above, plus `CLAUDE.md`.
+- `.github/workflows/build.yml` — `idf.py build` plus host tests. Triggers are pushes to `main` and pull requests, not a push to `wifi-stream` by itself.
+
+### `dbc/`
+
+- `bus_1_tesla_vehicle.dbc` — Tesla DBC the generator reads. Chassis and vehicle messages both live in this file; which bus a message rides on is the column in `used_messages.txt`.
+- `used_messages.txt` — whitelist. Columns: name, bus, role, optional `PERIOD_MS`. Roles: `decode` (on-device signals, costs flash, app does not get it), `filter` (forward only), `both` (decode and forward). An app with no list of its own gets `filter` and `both` only. `PERIOD_MS` is how often the car sends a frame the firmware transmits beside, when the DBC cycle time is missing or wrong.
+
+### `components/tesla-protocol/`
+
+ESP-IDF component: client side of Tesla vehicle-command.
+
+- `crypto.c`, `crypto.h` — P-256 ECDH, KDF, HMAC, AES-128-GCM on mbedTLS 3.x.
+- `session.c`, `session.h` — session info, command signing, VCSEC responses.
+- `protobuf_build.c`, `protobuf_build.h` — fill and serialize the nanopb messages. No crypto.
+- `CMakeLists.txt` — component registration. Compiles the VCSEC and handshake bindings.
+- `README.md` — layout, licenses, and how the host crypto test is built.
+- `protos/` — schemas copied from `teslamotors/vehicle-command`. `VERSION` pins that commit. `vehicle-command.options` is the nanopb options file.
+- `generated/` — committed nanopb output (`errors`, `keys`, `signatures`, `universal_message`, `vcsec`) from `tools/gen_proto.py`.
+- `nanopb/` — vendored nanopb 0.4.9.1 runtime.
+
+### `main/`
+
+Firmware component. `CMakeLists.txt` lists sources and, when `tools/.venv` exists, regenerates the DBC tables during `idf.py build`. `Kconfig.projbuild` is the DashKit menu (`DASHKIT_TESLA_BLE`, `DASHKIT_BTHOME`, allowed button addresses).
+
+- `main.c` — `app_main`: NVS, LED, both CAN controllers, automations, BLE server, the CAN-to-BLE path, and the OTA mark-valid timer.
+- `board.h` — pins and clocks. Both MCP2518FDs share SPI2 at 16 MHz, 40 MHz crystals. LED on GPIO 39/40/41.
+- `led.c`, `led.h` — RGB LED, active low.
+- `firmware_update.c`, `firmware_update.h` — write an image into the other OTA slot. USB updates call this; BLE OTA uses the same idea.
+
+`can/`
+
+- `can_interface.h` — frame types and the controller vtable.
+- `mcp251xfd.c`, `mcp251xfd.h` — SPI driver around the chip.
+- `mcp251xfd_stream.c`, `mcp251xfd_stream.h` — receive and transmit core, plain C with no FreeRTOS, so the host test can run it against a chip model.
+- `can_manager.c`, `can_manager.h` — RX queue, automations, vehicle control, and the USB serial link to a comma 3X or the CanPilot app. `can_manager_inject` goes through the app filter. `can_manager_inject_unfiltered` is for diagnostic records only.
+- `can_filter.c`, `can_filter.h` — one whitelist per connected device (up to 8 slots). A device that wrote no list gets the `used_messages.txt` forward set. `can_filter_should_forward` is the union. `CAN_FILTER_ADDR_ALL` means every frame of a bus.
+- `can_diag.c`, `can_diag.h` — app CAN-log records (extended ids `0x1DA5xxxx`, bus flag `CAN_DIAG_BUS_FLAG`). They ride the stream and are never sent on a vehicle bus.
+- `host_tx.c`, `host_tx.h` — frames the USB host asks to transmit (`X,1` to arm, `T,<bus>,<id>,<hex>`). An id the car also sends goes out only just after the car's own frame. Host-tested.
+- `usb_log.c`, `usb_log.h` — firmware log copied to USB as `G,` / `g,` lines.
+- `dbc/dbc.c`, `dbc/dbc.h` — signal cache: `can_get`, `can_msg_fresh`, `can_send`, `can_send_live`, and the beside-the-car follow helper.
+- `dbc/dbc_generated.c`, `dbc/dbc_generated.h` — committed tables from the whitelist.
+
+`ble/`
+
+- `ble_server.c`, `ble_server.h` — NimBLE peripheral: advertising, bonding, CAN notifications. Several phones can be connected; one primary drives the car.
+- `ble_stream.c`, `ble_stream.h` — pack CAN frames for those devices (original or compact) and pick the primary. Plain C, host-tested. A device that writes `0x4F 00` claims control.
+- `ble_ota.c`, `ble_ota.h` — OTA GATT service (`CADA01xx`).
+- `ble_appchan.c`, `ble_appchan.h` — app-channel GATT (`CADA02xx`): Tesla status and pairing commands.
+
+`automation/` — one `.c` per behaviour. `automation.h` is the `automation_t` hooks (`on_frame`, `on_tick`, `on_config`). `automation_manager.c` is the registry and the tick timers.
+
+- `wiper_off.c` — OFF to AUTO wipers while Autosteer or TACC is on. Sends beside the car's own stalk and switch frames.
+- `auto_high_beam.c` — long press of the high-beam button re-enables DAS Auto. Needs a fresh `VCFRONT_lightingJuniper`.
+- `signal_off.c` — cancel one turn signal after a shift into Park.
+- `sport_kickdown.c` — Sport pedal map while the pedal is past the threshold in Drive.
+- `climate_keep.c` — keep HVAC on for a set time after the driver leaves.
+- `ac_swing.c` — sweep the driver vent on the live vent-panel frame.
+- `multi_finger.c`, `multi_finger.h` — 3-, 4-, or 5-finger taps bound to a vehicle control. A 5-finger hold wipes BLE bonds and reboots.
+
+`controls/`
+
+- `vehicle_control.c`, `vehicle_control.h` — BLE opcodes turned into CAN: closures, mirrors, charge port, glovebox, rear fan, door unlatch, and the automation enable opcodes.
+- `battery_preheat.c`, `battery_preheat.h` — faked `UI_tripPlanning` injection. Registered as an automation from `automation_manager.c`.
+
+`tesla/` — compiled only when `CONFIG_DASHKIT_TESLA_BLE` is on.
+
+- `tesla_ble_adapter.c`, `tesla_ble_adapter.h` — NimBLE central link to the car. The app supplies the address; this code does not scan.
+- `tesla_ble_client.c`, `tesla_ble_client.h` — VCSEC handshake and the GET_STATUS poll.
+- `tesla_pairing.c`, `tesla_pairing.h` — present-key enrollment (card tap, then confirm on the screen). Enrolled role is charging manager.
+- `tesla_ble_storage.c`, `tesla_ble_storage.h` — NVS for the keypair, VIN, and car address. The private key is stored in plaintext.
+
+`bthome/` — `bthome.c`, `bthome.h`. Shelly BLU listener. Single press opens the glovebox. Off unless `CONFIG_DASHKIT_BTHOME`.
+
+### `tools/`
+
+- `gen_dbc.py` — DBC plus whitelist to `dbc_generated`, including `both` and `PERIOD_MS`. Needs `cantools` (`requirements.txt`).
+- `gen_proto.py` — `protos/` to `components/tesla-protocol/generated/`.
+- `check_proto_sync.sh` — CI check that the protos match the pinned vehicle-command commit and the bindings match `gen_proto.py`.
+- `publish_ota.sh` — upload a `.bin` and a manifest to Firebase Storage (`dashkit-connect`).
+- `requirements.txt` — `cantools`.
+- `test/run_can_host_test.sh` — gcc tests: DBC engine, MCP251xFD stream, app filter, USB host transmit, multi-device BLE stream.
+- `test/test_dbc.c`, `test_can_stream.c`, `test_can_filter.c`, `test_host_tx.c`, `test_ble_stream.c` — those tests.
+- `test/shim/` — small ESP-IDF and FreeRTOS stand-ins so the CAN tests compile on the host.
+- `test/tesla_host_env.sh` — builds pinned mbedTLS 3.6.2 under `build/tesla-host-test/`.
+- `test/run_tesla_crypto_test.sh`, `run_tesla_session_test.sh`, `run_tesla_enrollment_test.sh` — and the matching `test_tesla_*.c`.
+
+### `ota/`
+
+- `manifest.json` — published image URL, sha256, and notes for 0.3.2. `publish_ota.sh` writes the copy that gets uploaded.
+
+### `esp-idf/`
+
+Submodule of `espressif/esp-idf`. Empty in a fresh checkout. The README badge says ESP-IDF 5.4. The Tesla host tests pin mbedTLS 3.6.2 to match the 5.4.1 copy.
+
+## CAN rules
+
+`can_get()` reads a cache that never expires (`main/can/dbc/dbc.h`). Before an automation acts on that value, call `can_msg_fresh()`.
+
+Keep `used_messages.txt` decode rows tight. A `decode` row costs flash and, on this branch, is not forwarded.
+
+`can_manager_inject` uses `can_filter_should_forward`. An id in neither the forward set nor a device's list never reaches the phone. App-only ids stay off the vehicle buses. Leave them out of the DBC and out of firmware signal bits.
+
+On this branch the comma 3X USB line `C,1,7f0,<hex>` is `COMMA_status`. `can_manager.c` relays it with `can_manager_inject` (the comment says it is never put on CAN). Two seconds without a status line (`2000000` µs) injects one all-zero frame (`C,1,7f0,0000000000000000`) and clears the C3X-up flag. `0x7F0` is not in `used_messages.txt`, so the app must subscribe or the inject is dropped. This firmware and DBC have no `COMMA_status` and no `COMMA_connected` bit. The DashPilot layout from the Nov 2026 review (not vendored here) is active at bit 0, experimental at 1, laneChange at 2, mads at 3, vCruise in bits 8–15, and its silence comment says 1 s. This code waits 2 s.
+
+## Open work
+
+1. **Pairing cancel, still open on this branch.** `tesla_ble_request_disconnect` in `ST_CONNECTING` only calls `ble_gap_conn_cancel()` and returns, so a connect that wins the race is accepted. The same gap is on fork `main`. Fix commit `2084485258` on `fix/review-stale-state-and-pairing-cancel` advances the generation and fails the waiter without blocking the NimBLE host task. That branch was not merged and has no PR. Host CAN tests passed there; `idf.py` and on-car were not run. Its filter change targets `main`'s single bitmap index, which this branch replaced with per-device slots, so do not drop that patch on this filter as-is.
+2. **Stale `can_get` gates, still open here.** `wiper_off.c` trusts `DAS_control.DAS_accState` and `DAS_status.DAS_autopilotState` with no `can_msg_fresh`. `signal_off.c` extends the blink hold from a lamp `can_get` that never expires. Gear already checks freshness.
+3. **High-beam touch** (`auto_high_beam.c`, the `#117` path) sends only when `VCFRONT_lightingJuniper` (`0x3F5`) and `DAS_bodyControls` are younger than 1 s. A car that never sends that Juniper message takes the "lighting or body controls unavailable" skip.
+4. **README** on this branch: badge 0.3.1, wiper line says "lane assist" (the code gates on Autosteer or TACC), hardware table says SPI 10 MHz (the code is 16).
+5. A full image needs the `esp-idf` submodule and the ESP32-S3 toolchain. The README setup is macOS and Homebrew. Host tests are plain gcc.
+
+## Conventions
+
+Update this file, on `wifi-stream` only, in the same commit as any change on this branch. New paths, behavior, and open work go here before the commit. Do not add it to `main`.
+
+Short commit subjects. PR body, when there is a PR: the bug, the fix, and how it was tested. Say when the check was host-only. Leave shared branches un-rewritten.

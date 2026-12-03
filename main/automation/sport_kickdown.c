@@ -35,7 +35,7 @@ static const char *TAG = "sport_kd";
 #define THRESHOLD_MAX_PCT      95
 #define RELEASE_HYST_PCT       10
 
-#define INJECT_MS      2    // check every 2 ms, so ours goes out within 2 ms after the car's frame
+#define INJECT_MS      2    // poll period
 #define TX_LOG_EVERY   4
 
 #define NVS_NAMESPACE     "sport_kd"

@@ -25,7 +25,7 @@ static const char *TAG = "ac_swing";
 #define X_MIN_RAW     0
 #define X_MAX_RAW     200
 #define SWEEP_MS      8000   // full intensity, one direction
-#define INJECT_MS     2      // check every 2 ms, so ours goes out within 2 ms after the car's frame
+#define INJECT_MS     2      // poll period
 #define BASE_STALE_US (5 * 1000 * 1000)
 #define MAX_ON_US     (30LL * 60 * 1000 * 1000)
 

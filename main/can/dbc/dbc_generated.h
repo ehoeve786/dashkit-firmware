@@ -34,8 +34,8 @@ typedef struct {
     uint16_t period_ms;    // how often the car sends it, 0 = unknown
 } dbc_message_t;
 
-#define DBC_MESSAGE_COUNT 21
-#define DBC_SIGNAL_COUNT  330
+#define DBC_MESSAGE_COUNT 20
+#define DBC_SIGNAL_COUNT  312
 
 extern const dbc_message_t g_dbc_messages[DBC_MESSAGE_COUNT];
 extern const dbc_signal_t  g_dbc_signals[DBC_SIGNAL_COUNT];

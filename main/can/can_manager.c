@@ -2,6 +2,9 @@
 #include "can_filter.h"
 #include "can_diag.h"
 #include "host_tx.h"
+#ifdef CONFIG_DASHKIT_USB_STREAM
+#include "usb_serial.h"
+#endif
 #include "automation_manager.h"
 #include "vehicle_control.h"
 #include "dbc.h"
@@ -273,6 +276,9 @@ static inline bool c3x_tap(const can_tagged_frame_t *frame)
 static void on_frame_received(const can_tagged_frame_t *frame, void *user_ctx)
 {
     (void)user_ctx;
+#ifdef CONFIG_DASHKIT_USB_STREAM
+    usb_serial_submit(frame);
+#endif
     if (!s_rx_queue) return;
     s_seen++;
     if (frame->bus_id < 2) {

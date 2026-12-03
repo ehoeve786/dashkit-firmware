@@ -2,6 +2,9 @@
 #include "led.h"
 #include "can_interface.h"
 #include "can_manager.h"
+#ifdef CONFIG_DASHKIT_USB_STREAM
+#include "usb_serial.h"
+#endif
 #include "can_filter.h"
 #include "dbc.h"
 #include "automation_manager.h"
@@ -167,7 +170,7 @@ void app_main(void)
         .pin_int      = CAN0_PIN_INT,
         .spi_clock_hz = CAN0_SPI_CLOCK_HZ,
         .osc_freq_hz  = CAN0_OSC_FREQ_HZ,
-        .bitrate      = 500000,
+        .bitrate      = CAN_NOMINAL_BITRATE,
         .bitrate_data = 0,
         .bus_id       = 0,
     };
@@ -189,7 +192,7 @@ void app_main(void)
         .pin_int      = CAN1_PIN_INT,
         .spi_clock_hz = CAN1_SPI_CLOCK_HZ,
         .osc_freq_hz  = CAN1_OSC_FREQ_HZ,
-        .bitrate      = 500000,
+        .bitrate      = CAN_NOMINAL_BITRATE,
         .bitrate_data = 0,
         .bus_id       = 1,
     };

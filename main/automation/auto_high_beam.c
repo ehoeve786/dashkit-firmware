@@ -117,7 +117,7 @@ static void auto_high_beam_on_frame(automation_t *self, const can_tagged_frame_t
     portEXIT_CRITICAL(&s_lock);
 
     if (send) {
-        s_pending = true;   // sent from the tick, once the car's frames aren't due
+        s_pending = true;
     }
 }
 

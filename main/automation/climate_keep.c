@@ -34,7 +34,7 @@ static const char *TAG = "climate_keep";
 // UI_hvacReqKeepClimateOn: no VAL_ table; guessed 1=Keep/2=Dog/3=Camp, unverified.
 #define HVAC_KEEP_MODE     1
 
-#define INJECT_MS      2    // check every 2 ms, so ours goes out within 2 ms after the car's frame
+#define INJECT_MS      2    // poll period
 #define TX_LOG_EVERY   4    // log every 4th frame sent (about every 2 s)
 #define SHUTOFF_REPS   3    // climate-off frames sent at the deadline, one after each car frame
 

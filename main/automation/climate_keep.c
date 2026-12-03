@@ -34,7 +34,7 @@ static const char *TAG = "climate_keep";
 // UI_hvacReqKeepClimateOn: no VAL_ table; guessed 1=Keep/2=Dog/3=Camp, unverified.
 #define HVAC_KEEP_MODE     1
 
-#define INJECT_MS      2    // check every 2 ms, so ours goes out within 2 ms after the car's frame
+#define INJECT_MS      2    // poll period
 #define TX_LOG_EVERY   4    // log every 4th frame sent (about every 2 s)
 #define SHUTOFF_REPS   3    // climate-off frames sent at the deadline, one after each car frame
 
@@ -140,9 +140,9 @@ static void climate_keep_init(automation_t *self)
     s_active = false;
     xTaskCreatePinnedToCore(climate_keep_inject_task, "climate_keep_inj", 4096,
                             NULL, 5, NULL, 0);
-    ESP_LOGI(TAG, "climate-keep ready (%s), window=%umin, keep-mode=%d",
+    ESP_LOGI(TAG, "climate-keep ready (%s), window=%umin, keep-mode=%d, inject=%dms",
              s_enabled ? "ENABLED" : "disabled",
-             s_keep_minutes, HVAC_KEEP_MODE);
+             s_keep_minutes, HVAC_KEEP_MODE, INJECT_MS);
 }
 
 static void climate_keep_on_frame(automation_t *self, const can_tagged_frame_t *frame)
@@ -225,7 +225,7 @@ static void climate_keep_inject_task(void *arg)
                     }
                     vTaskDelay(pdMS_TO_TICKS(INJECT_MS));
                 }
-                ESP_LOGW(TAG, "shutoff sent (%d frames)", SHUTOFF_REPS);
+                ESP_LOGW(TAG, "shutoff burst sent (%d frames)", SHUTOFF_REPS);
                 stop_injection("keep window elapsed");
             } else if (!s_snapshot_valid) {
                 stop_injection("snapshot lost");

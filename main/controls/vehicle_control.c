@@ -24,7 +24,7 @@ static const char *TAG = "veh_ctrl";
 #define REAR_FAN_OFF        1
 #define REAR_FAN_HIGH       4
 
-#define INJECT_TICK_MS      2   // check every 2 ms, so ours goes out within 2 ms after the car's frame
+#define INJECT_TICK_MS      2   // injector loop period
 
 #define GEAR_BUS      0
 #define GEAR_REVERSE  2
@@ -291,7 +291,7 @@ static void mirror_dip_toggle(void)
     s_mirror_dip.baseline = bus;
     s_mirror_dip.follow = (can_follow_t){ 0 };
     s_mirror_dip.target = target;
-    ESP_LOGI(TAG, "mirror dip: %d -> %d, inject", effective, target);
+    ESP_LOGI(TAG, "mirror dip: %d -> %d", effective, target);
 }
 
 static bool injector_externally_changed(injector_t *inj)

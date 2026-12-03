@@ -34,7 +34,7 @@ static const char *TAG = "sport_kd";
 #define THRESHOLD_MAX_PCT      95
 #define RELEASE_HYST_PCT       10
 
-#define INJECT_MS      2    // check every 2 ms, so ours goes out within 2 ms after the car's frame
+#define INJECT_MS      2    // poll period
 #define TX_LOG_EVERY   4
 
 #define NVS_NAMESPACE     "sport_kd"
@@ -116,8 +116,8 @@ static void start_injection(double pedal_pct)
     dbc_counter_seed_from_bus(PT_BUS, PT_MSG);
     s_baseline = (int)map;
     s_active = true;
-    ESP_LOGW(TAG, "START injection: pedal %.0f%% >= %u%%, car map=%d -> SPORT",
-             pedal_pct, s_threshold_pct, s_baseline);
+    ESP_LOGW(TAG, "START injection: pedal %.0f%% >= %u%%, car map=%d -> SPORT @ %dms",
+             pedal_pct, s_threshold_pct, s_baseline, INJECT_MS);
 }
 
 static void sport_kickdown_init(automation_t *self)
@@ -127,9 +127,9 @@ static void sport_kickdown_init(automation_t *self)
     s_above = false;
     s_active = false;
     xTaskCreatePinnedToCore(inject_task, "sport_kd_inj", 4096, NULL, 5, NULL, 0);
-    ESP_LOGI(TAG, "sport kick-down READY (%s), threshold=%u%% release=%u%%",
+    ESP_LOGI(TAG, "sport kick-down READY (%s), threshold=%u%% release=%u%% inject=%dms",
              s_enabled ? "ENABLED" : "disabled",
-             s_threshold_pct, s_threshold_pct - RELEASE_HYST_PCT);
+             s_threshold_pct, s_threshold_pct - RELEASE_HYST_PCT, INJECT_MS);
 }
 
 static void on_pedal_frame(void)

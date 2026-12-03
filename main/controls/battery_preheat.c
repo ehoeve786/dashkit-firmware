@@ -60,7 +60,6 @@ static void battery_preheat_init(automation_t *self)
 static void battery_preheat_on_tick(automation_t *self)
 {
     (void)self;
-    // Send right after each of the car's frames (every 1 s).
     static can_follow_t follow;
     if (!s_enabled) {
         follow = (can_follow_t){ 0 };

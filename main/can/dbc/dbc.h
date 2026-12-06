@@ -65,7 +65,7 @@ bool can_msg_fresh(const char *msg, uint32_t max_age_ms);
 
 // ---- Sending beside the car's own frames ----
 // A frame sent at the same moment as the car's frame with the same id collides
-// with it. The car's period comes from dbc/used_messages.txt or the DBC.
+// with it. The car's period comes from a dbc: line in main/features.c or the DBC.
 
 // True if the car's next frame of `msg` is not due (or the car stopped sending it).
 bool can_msg_clear(const char *msg);

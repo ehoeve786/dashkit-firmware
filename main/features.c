@@ -1,12 +1,18 @@
 // All commands, holds, rules and automations. To add one, edit this file only.
 //
-// A CAN message named here that dbc/used_messages.txt doesn't list is decoded
-// from the vehicle bus (bus 1); the build regenerates the DBC tables. For the
-// chassis bus, or a period the DBC lacks, add a line like:
-//   // dbc: <message> <bus> [<period in ms>]     e.g. bus 0, period 100
+// A CAN message named here is decoded from the vehicle bus (bus 1); the build
+// regenerates the DBC tables. For the chassis bus (bus 0), or a period the DBC
+// lacks, add a "dbc:" line below: message, bus, period in ms if needed.
 //
 // The app side of a feature is a row in dashkit-features.json in the dashpilot
 // repo, with the same opcode. Use an opcode from 0x60 up that nothing below takes.
+
+// dbc: DI_systemStatus 0
+// dbc: DI_speed 0
+// dbc: DAS_status2 0
+// dbc: SCCM_leftStalk 1 50
+// dbc: UI_tripPlanning 1 1000
+// dbc: UI_status2 1          read by automation/multi_finger.c
 
 #include "feature_rows.h"
 #include "vehicle_control.h"

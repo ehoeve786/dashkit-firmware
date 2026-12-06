@@ -22,7 +22,7 @@ static SemaphoreHandle_t  s_lock = NULL;
 
 // The per-frame checks run in the CAN receive tasks for every frame on both buses, so for standard ids on
 // the two CAN buses they are one bit lookup with no lock:
-//   s_used: the ids dbc/used_messages.txt lists (fixed).
+//   s_used: the used ids: the messages main/features.c names plus dbc/used_messages.txt (fixed).
 //   s_app:  the app's list. The writer fills the set readers are not using and then switches s_app_idx, so a
 //           reader sees the old list or the new one.
 // Anything else (a bus the firmware injects, an extended id) is rare and goes through the locked list.
@@ -111,7 +111,7 @@ esp_err_t can_filter_set(const uint8_t *data, size_t len)
     }
 
     if (new_count == 0) {
-        // Back to the used_messages.txt ids. The bitmaps stay as they are: a
+        // Back to the used ids. The bitmaps stay as they are: a
         // reader that already saw the old count finishes on the old list.
         s_count = 0;
     } else {
@@ -130,7 +130,7 @@ esp_err_t can_filter_set(const uint8_t *data, size_t len)
 
     ESP_LOGI(TAG, "Filter updated from %u-byte write: %u entries%s",
              (unsigned)len, (unsigned)new_count,
-             new_count == 0 ? " (used_messages.txt ids)" : "");
+             new_count == 0 ? " (used ids)" : "");
     for (size_t i = 0; i < new_count; i++) {
         // Safe to read s_entries here without the lock: only this task
         // (the BLE host task) ever writes to the table.
@@ -141,8 +141,8 @@ esp_err_t can_filter_set(const uint8_t *data, size_t len)
     return ESP_OK;
 }
 
-// The controllers receive both buses in full, so an empty filter can't mean "everything": it forwards the ids
-// dbc/used_messages.txt lists for that bus, which is what the hardware filters used to accept.
+// The controllers receive both buses in full, so an empty filter can't mean "everything": it forwards the used ids
+// of that bus, which is what the hardware filters used to accept.
 bool can_filter_should_forward(uint8_t bus_id, uint32_t addr)
 {
     build_used();

@@ -106,7 +106,7 @@ static void rules_init(automation_t *self)
         const feature_rule_t *r = &g_feature_rules[i];
         s_opcodes[i] = r->opcode;
         s_rules[i] = (rule_state_t){ .on = feature_setting_get(r->opcode, 0) != 0 };
-        if (dbc_msg(r->msg) < 0) ESP_LOGE(TAG, "%s: %s is not in dbc/used_messages.txt", r->name, r->msg);
+        if (dbc_msg(r->msg) < 0) ESP_LOGE(TAG, "%s: no DBC table for %s (regenerate with tools/gen_dbc.py)", r->name, r->msg);
         ESP_LOGI(TAG, "%s (%s)", r->name, s_rules[i].on ? "on" : "off");
     }
     if (g_feature_rule_count > MAX_RULES) {

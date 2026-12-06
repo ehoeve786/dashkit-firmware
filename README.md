@@ -37,7 +37,7 @@ DashPilot sends these commands to DashKit, and DashKit turns them into CAN frame
 ## Live data for DashPilot
 
 - Two CAN buses (chassis + vehicle), each on its own MCP2518FD controller.
-- Both buses are received in full, in chunks. The firmware's own features act on the messages listed in `dbc/used_messages.txt`; the app gets the messages it asked for (or, if it hasn't asked, the listed ones).
+- Both buses are received in full, in chunks. The firmware's own features act on the messages `main/features.c` names; the app gets the messages it asked for (or, if it hasn't asked, those plus the ones listed in `dbc/used_messages.txt`).
 - An on-device DBC signal layer decodes and caches the latest value of every message it tracks. Automations read signals by name rather than by raw bytes.
 - Frames are streamed to the phone over an encrypted, bonded BLE link.
 
@@ -159,11 +159,11 @@ idf.py -B build-listen-only -D SDKCONFIG=build-listen-only/sdkconfig \
 | `main/tesla/` | Tesla BLE key enrollment and vehicle-command client |
 | `main/bthome/` | BTHome button listener |
 | `components/tesla-protocol/` | Tesla vehicle-command crypto, session, protobufs |
-| `dbc/` | Vehicle DBC and the `used_messages.txt` manifest |
+| `dbc/` | Vehicle DBC and `used_messages.txt`, the messages forwarded to the app by default |
 | `tools/` | DBC/proto codegen, host tests, OTA publishing |
 | `web-flasher/` | Browser installer: erases a DashKit over USB and flashes the latest published release |
 
-The DBC tables (`main/can/dbc/dbc_generated.{c,h}`) are generated from `dbc/used_messages.txt` plus the messages `main/features.c` names, and committed. If `tools/.venv` exists, `idf.py build` regenerates them automatically:
+The DBC tables (`main/can/dbc/dbc_generated.{c,h}`) are generated from the messages `main/features.c` names plus `dbc/used_messages.txt`, and committed. If `tools/.venv` exists, `idf.py build` regenerates them automatically:
 
 ```bash
 python3 -m venv tools/.venv && tools/.venv/bin/pip install -r tools/requirements.txt

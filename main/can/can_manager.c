@@ -30,8 +30,8 @@ static void on_frame_received(const can_tagged_frame_t *frame, void *user_ctx)
     usb_serial_submit(frame);
 #endif
     if (!s_rx_queue) return;
-    // The controllers deliver every frame on the bus. The firmware's own work is only for the ids in
-    // dbc/used_messages.txt, the same frames the hardware filters let through before; the rest of the bus
+    // The controllers deliver every frame on the bus. The firmware's own work is only for the used ids
+    // (main/features.c and dbc/used_messages.txt), the same frames the hardware filters let through before; the rest of the bus
     // skips straight to the app's filter, so it costs two bit lookups per frame.
     if (!frame->frame.extended && can_filter_is_used(frame->bus_id, frame->frame.id)) {
         // Feed the DBC value cache first so automation on_frame handlers (which read

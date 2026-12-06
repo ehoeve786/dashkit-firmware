@@ -61,7 +61,7 @@ Firmware component. `CMakeLists.txt` lists sources and, when `tools/.venv` exist
 - `can_manager.c`, `can_manager.h` — RX queue, automations, vehicle control, and the USB serial link to a comma 3X or the CanPilot app. `can_manager_inject` goes through the app filter. `can_manager_inject_unfiltered` is for diagnostic records only.
 - `can_filter.c`, `can_filter.h` — one whitelist per connected device (up to 8 slots). A device that wrote no list gets the `used_messages.txt` forward set. `can_filter_should_forward` is the union. `CAN_FILTER_ADDR_ALL` means every frame of a bus.
 - `can_diag.c`, `can_diag.h` — app CAN-log records (extended ids `0x1DA5xxxx`, bus flag `CAN_DIAG_BUS_FLAG`). They ride the stream and are never sent on a vehicle bus.
-- `host_tx.c`, `host_tx.h` — frames the USB host asks to transmit (`X,1` to arm, `T,<bus>,<id>,<hex>`). An id the car also sends goes out only just after the car's own frame. Host-tested.
+- `host_tx.c`, `host_tx.h` — frames the USB host asks to transmit (`X,1` to arm, `T,<bus>,<id>,<hex>`). An id the car also sends goes out only just after the car's own frame. Host-tested. The receive path calls `host_tx_saw` only while `host_tx_watching()`, so an unarmed link costs no clock read per frame.
 - `usb_log.c`, `usb_log.h` — firmware log copied to USB as `G,` / `g,` lines.
 - `dbc/dbc.c`, `dbc/dbc.h` — signal cache: `can_get`, `can_msg_fresh`, `can_send`, `can_send_live`, and the beside-the-car follow helper.
 - `dbc/dbc_generated.c`, `dbc/dbc_generated.h` — committed tables from the whitelist.

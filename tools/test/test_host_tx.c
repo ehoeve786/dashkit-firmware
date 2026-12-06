@@ -33,9 +33,10 @@ int main(void)
     // Not armed: refused, and nothing ever comes due.
     CHECK(host_tx_line("T,1,249,00", 1000));
     CHECK(stats->refused == 1 && !due(1000));
+    CHECK(!host_tx_watching());
 
     // Armed, but still watching the bus: refused.
-    CHECK(host_tx_line("X,1", 10000) && host_tx_armed(10000));
+    CHECK(host_tx_line("X,1", 10000) && host_tx_armed(10000) && host_tx_watching());
     car(10000, 11000);
     CHECK(host_tx_line("T,1,555,01", 11000));
     CHECK(stats->refused == 2 && !due(11000));
@@ -101,7 +102,7 @@ int main(void)
     CHECK(host_tx_armed(21900) && !due(21901));
 
     // Disarming on request; arming again starts with watching again.
-    CHECK(host_tx_line("X,0", 22200) && !host_tx_armed(22200));
+    CHECK(host_tx_line("X,0", 22200) && !host_tx_armed(22200) && !host_tx_watching());
     refused = stats->refused;
     host_tx_line("X,1", 22300);
     host_tx_line("T,1,555,00", 22400);

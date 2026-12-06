@@ -81,7 +81,6 @@ static void auto_high_beam_init(automation_t *self)
 
 static void auto_high_beam_on_frame(automation_t *self, const can_tagged_frame_t *frame)
 {
-    (void)self;
     if (!s_switch_msg || frame->bus_id != s_switch_msg->default_bus ||
         frame->frame.id != s_switch_msg->id || frame->frame.extended ||
         frame->frame.dlc != s_switch_msg->dlc) {
@@ -118,14 +117,22 @@ static void auto_high_beam_on_frame(automation_t *self, const can_tagged_frame_t
 
     if (send) {
         s_pending = true;
+        automation_tick_start(self);
     }
 }
 
-// Sends the hold's frame once neither message's next car frame is due.
+// Sends the hold's frame once neither message's next car frame is due. The
+// tick runs only while a hold is pending.
 static void auto_high_beam_on_tick(automation_t *self)
 {
-    (void)self;
-    if (!s_pending || !can_msg_clear(BODY_CONTROL_MSG) || !can_msg_clear(UI_CONTROL_MSG)) {
+    if (!s_pending) {
+        automation_tick_stop(self);
+        if (s_pending) {  // a hold landed between the check and the stop
+            automation_tick_start(self);
+        }
+        return;
+    }
+    if (!can_msg_clear(BODY_CONTROL_MSG) || !can_msg_clear(UI_CONTROL_MSG)) {
         return;
     }
     s_pending = false;
@@ -221,6 +228,7 @@ automation_t auto_high_beam_automation = {
     .name      = "auto_high_beam",
     .init      = auto_high_beam_init,
     .tick_period_ms = 2,
+    .tick_on_demand = true,
     .on_frame  = auto_high_beam_on_frame,
     .on_tick   = auto_high_beam_on_tick,
     .on_config = auto_high_beam_on_config,

@@ -50,6 +50,7 @@ static volatile bool s_active = false;
 static volatile int  s_baseline = -1;
 
 static void inject_task(void *arg);
+static TaskHandle_t s_task;  // the injector; sleeps while not injecting
 
 static void save_config(void)
 {
@@ -118,6 +119,7 @@ static void start_injection(double pedal_pct)
     dbc_counter_seed_from_bus(PT_BUS, PT_MSG);
     s_baseline = (int)map;
     s_active = true;
+    if (s_task) xTaskNotifyGive(s_task);
     battery_preheat_report_kickdown(true);
     ESP_LOGW(TAG, "START injection: pedal %.0f%% >= %u%%, car map=%d -> SPORT",
              pedal_pct, s_threshold_pct, s_baseline);
@@ -129,7 +131,7 @@ static void sport_kickdown_init(automation_t *self)
     load_config();
     s_above = false;
     s_active = false;
-    xTaskCreatePinnedToCore(inject_task, "sport_kd_inj", 4096, NULL, 5, NULL, 0);
+    xTaskCreatePinnedToCore(inject_task, "sport_kd_inj", 4096, NULL, 5, &s_task, 0);
     ESP_LOGI(TAG, "sport kick-down READY (%s), threshold=%u%% release=%u%%",
              s_enabled ? "ENABLED" : "disabled",
              s_threshold_pct, s_threshold_pct - RELEASE_HYST_PCT);
@@ -241,6 +243,8 @@ static void inject_task(void *arg)
         } else {
             count = 0;
             follow = (can_follow_t){ 0 };
+            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);  // until start_injection()
+            continue;
         }
         vTaskDelay(pdMS_TO_TICKS(INJECT_MS));
     }

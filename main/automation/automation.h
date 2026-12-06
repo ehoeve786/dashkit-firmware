@@ -17,6 +17,7 @@
 
 #include "can_interface.h"
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -31,6 +32,14 @@ typedef struct automation {
     // vTaskDelay. can_send is fine (it only queues to the driver).
     uint32_t tick_period_ms;
 
+    // If true, the tick timer is created stopped: the automation starts it with
+    // automation_tick_start() when it has work and stops it with
+    // automation_tick_stop(), so an idle automation costs no wakeups.
+    bool tick_on_demand;
+
+    // Set by the manager: the tick timer (an esp_timer_handle_t), or NULL.
+    void *tick_timer;
+
     // Lifecycle / event hooks. All optional (may be NULL).
     void (*init)(struct automation *self);
     // Called for EVERY received CAN frame (ungated). Read whatever cached
@@ -42,6 +51,11 @@ typedef struct automation {
     // Free-form per-automation state pointer (optional).
     void *state;
 } automation_t;
+
+// Start or stop an on-demand tick timer. Safe from any task, including the
+// tick itself; starting a running timer or stopping a stopped one does nothing.
+void automation_tick_start(automation_t *au);
+void automation_tick_stop(automation_t *au);
 
 #ifdef __cplusplus
 }

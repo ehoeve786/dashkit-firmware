@@ -7,8 +7,9 @@
 // `AE 50 C8 28 FF 03 00 80` appears right after it, and the BMS/VCFRONT waste-heat
 // request (0x241/0x268) starts ~1 s later (comma rlog, 2026-09-06).
 //
-// Runs on the shared automation timer (2 ms tick). After each of the car's
-// UI_tripPlanning frames it rewrites the frame with the preheat fields set.
+// Runs on the shared automation timer (2 ms tick), started only while preheat is
+// on. After each of the car's UI_tripPlanning frames it rewrites the frame with
+// the preheat fields set. DASHKIT_status goes out from its own 1 s timer.
 
 #include "automation.h"
 #include "battery_preheat.h"
@@ -17,6 +18,7 @@
 #include "can_manager.h"
 
 #include "esp_log.h"
+#include "esp_timer.h"
 
 #include <string.h>
 
@@ -67,10 +69,23 @@ void battery_preheat_report_kickdown(bool on)
 }
 
 // ---- Automation hooks ----
+static void report_cb(void *arg)
+{
+    (void)arg;
+    report();
+}
+
 static void battery_preheat_init(automation_t *self)
 {
     (void)self;
     s_enabled = false;
+    const esp_timer_create_args_t args = { .callback = report_cb, .name = "preheat_report" };
+    esp_timer_handle_t timer;
+    if (esp_timer_create(&args, &timer) == ESP_OK) {
+        esp_timer_start_periodic(timer, 1000 * 1000);
+    } else {
+        ESP_LOGE(TAG, "report timer create failed");
+    }
     // The DBC value cache keeps the live UI_tripPlanning frame automatically
     // (used as the read-modify-write base in on_tick); no watch needed.
     ESP_LOGI(TAG, "battery preheat injector ready (disabled)");
@@ -78,16 +93,14 @@ static void battery_preheat_init(automation_t *self)
 
 static void battery_preheat_on_tick(automation_t *self)
 {
-    (void)self;
-    static uint16_t tick;
-    if (++tick >= 500) {   // once a second
-        tick = 0;
-        report();
-    }
     // Send right after each of the car's frames (every 1 s).
     static can_follow_t follow;
     if (!s_enabled) {
         follow = (can_follow_t){ 0 };
+        automation_tick_stop(self);
+        if (s_enabled) {  // enabled between the check and the stop
+            automation_tick_start(self);
+        }
         return;
     }
     if (!can_follow_due("UI_tripPlanning", &follow)) {
@@ -132,7 +145,6 @@ static void battery_preheat_on_tick(automation_t *self)
 
 static void battery_preheat_on_config(automation_t *self, uint8_t opcode, uint16_t value)
 {
-    (void)self;
     if (opcode != VC_CMD_BATTERY_PREHEAT) {
         return;
     }
@@ -142,12 +154,16 @@ static void battery_preheat_on_config(automation_t *self, uint8_t opcode, uint16
                  enable ? "ENABLED" : "disabled");
     }
     s_enabled = enable;
+    if (enable) {
+        automation_tick_start(self);
+    }
     report();
 }
 
 automation_t battery_preheat_automation = {
     .name           = "battery_preheat",
     .tick_period_ms = 2,
+    .tick_on_demand = true,
     .init           = battery_preheat_init,
     .on_tick        = battery_preheat_on_tick,
     .on_config      = battery_preheat_on_config,

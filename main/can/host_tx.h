@@ -42,6 +42,10 @@ bool host_tx_line(const char *line, uint32_t now_ms);
 // True while the host has transmitting armed.
 bool host_tx_armed(uint32_t now_ms);
 
+// True while host_tx_saw() records frames. The receive path checks this first
+// so it skips reading the clock for every frame while nothing is armed.
+bool host_tx_watching(void);
+
 // The CAN receive path: a standard frame of `id` arrived on `bus`. Cheap, and a no-op while not armed.
 void host_tx_saw(uint8_t bus, uint32_t id, uint32_t now_ms);
 

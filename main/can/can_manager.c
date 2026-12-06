@@ -288,7 +288,7 @@ static void on_frame_received(const can_tagged_frame_t *frame, void *user_ctx)
     // The controllers deliver every frame on the bus. The firmware's own work is only for the ids in
     // dbc/used_messages.txt, the same frames the hardware filters let through before; the rest of the bus
     // skips straight to the app's filter, so it costs two bit lookups per frame.
-    if (!frame->frame.extended) host_tx_saw(frame->bus_id, frame->frame.id, (uint32_t)(esp_timer_get_time() / 1000));
+    if (!frame->frame.extended && host_tx_watching()) host_tx_saw(frame->bus_id, frame->frame.id, (uint32_t)(esp_timer_get_time() / 1000));
     if (!frame->frame.extended && can_filter_is_used(frame->bus_id, frame->frame.id)) {
         s_used++;
         // Feed the DBC value cache first so automation on_frame handlers (which read

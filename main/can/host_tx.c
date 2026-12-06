@@ -56,6 +56,11 @@ bool host_tx_armed(uint32_t now_ms)
     return s_armed;
 }
 
+bool host_tx_watching(void)
+{
+    return s_watching;
+}
+
 void host_tx_saw(uint8_t bus, uint32_t id, uint32_t now_ms)
 {
     if (!s_watching || bus >= BUSES || id >= IDS) return;

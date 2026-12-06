@@ -15,7 +15,7 @@ Paths below are this branch. `main` does not have `ble_stream`, `can_diag`, `hos
 ### Root
 
 - `CMakeLists.txt` — project entry (`project(dashkit-firmware)`). Needs `IDF_PATH`.
-- `sdkconfig.defaults` — `esp32s3` at 240 MHz, NimBLE central and peripheral, Tesla BLE on, BTHome off, 16 MB flash, OTA rollback, custom partition table, `-O2` (`CONFIG_COMPILER_OPTIMIZATION_PERF`). An existing `sdkconfig` keeps its old level until it is deleted or set in `idf.py menuconfig`.
+- `sdkconfig.defaults` — `esp32s3` at 240 MHz, NimBLE central and peripheral, Tesla BLE on, BTHome off, 16 MB flash, OTA rollback, custom partition table, `-O2` (`CONFIG_COMPILER_OPTIMIZATION_PERF`). An existing `sdkconfig` keeps its old level until it is deleted or set in `idf.py menuconfig`. `-O2` turns on `-Wmaybe-uninitialized`, which `-Werror=all` makes fatal: initialise a local that a `read_reg32` fills (see `mcp251xfd.c`).
 - `partitions.csv` — `nvs`, `otadata`, `phy_init`, `ota_0` and `ota_1` (2 MB each).
 - `version.txt` — version string (0.3.2).
 - `README.md` — product overview and the macOS/Homebrew build steps. Badge and SPI sentence lag this branch.

@@ -67,6 +67,7 @@ typedef struct {
 } vc_request_t;
 
 static QueueHandle_t s_queue = NULL;
+static TaskHandle_t s_inject_task;  // sleeps while no injector has a target
 static SemaphoreHandle_t s_unlatch_sem = NULL;   // given on each car 0x1F9 while unlatching
 static volatile uint32_t s_unlatch_id = 0;      // 0 = no unlatch in progress
 
@@ -188,6 +189,7 @@ static void rear_fan_toggle(void)
     }
     s_rear_fan.follow = (can_follow_t){ 0 };
     s_rear_fan.target = target;
+    if (s_inject_task) xTaskNotifyGive(s_inject_task);
 }
 
 // DI_systemStatus and DI_speed arrive at 50-100 Hz while the drive inverter is
@@ -292,6 +294,7 @@ static void mirror_dip_toggle(void)
     s_mirror_dip.baseline = bus;
     s_mirror_dip.follow = (can_follow_t){ 0 };
     s_mirror_dip.target = target;
+    if (s_inject_task) xTaskNotifyGive(s_inject_task);
     ESP_LOGI(TAG, "mirror dip: %d -> %d", effective, target);
 }
 
@@ -333,7 +336,11 @@ static void inject_task(void *arg)
             s_mirror_dip.target = -1;
         }
         injector_step(&s_mirror_dip);
-        vTaskDelay(pdMS_TO_TICKS(INJECT_TICK_MS));
+        if (s_rear_fan.target >= 0 || s_mirror_dip.target >= 0) {
+            vTaskDelay(pdMS_TO_TICKS(INJECT_TICK_MS));
+        } else {
+            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);  // until a toggle sets a target
+        }
     }
 }
 
@@ -395,7 +402,7 @@ esp_err_t vehicle_control_init(void)
         return ESP_ERR_NO_MEM;
     }
     xTaskCreatePinnedToCore(vehicle_control_task, "veh_ctrl", 4096, NULL, 5, NULL, 0);
-    xTaskCreatePinnedToCore(inject_task, "vc_inject", 4096, NULL, 5, NULL, 0);
+    xTaskCreatePinnedToCore(inject_task, "vc_inject", 4096, NULL, 5, &s_inject_task, 0);
     if (CAN_LISTEN_ONLY) {
         ESP_LOGW(TAG, "listen-only build: vehicle controls disabled");
         return ESP_OK;

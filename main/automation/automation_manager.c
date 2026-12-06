@@ -73,19 +73,37 @@ esp_err_t automation_manager_init(void)
             esp_timer_handle_t timer;
             esp_err_t err = esp_timer_create(&args, &timer);
             if (err == ESP_OK) {
-                esp_timer_start_periodic(timer, (uint64_t)au->tick_period_ms * 1000);
+                au->tick_timer = timer;
+                if (!au->tick_on_demand) {
+                    esp_timer_start_periodic(timer, (uint64_t)au->tick_period_ms * 1000);
+                }
             } else {
                 ESP_LOGE(TAG, "%s: esp_timer_create failed: %s",
                          au->name, esp_err_to_name(err));
             }
         }
 
-        ESP_LOGI(TAG, "automation '%s' (tick %" PRIu32 "ms)",
-                 au->name, au->tick_period_ms);
+        ESP_LOGI(TAG, "automation '%s' (tick %" PRIu32 "ms%s)",
+                 au->name, au->tick_period_ms, au->tick_on_demand ? ", on demand" : "");
     }
 
     ESP_LOGI(TAG, "initialized %d automations", g_automation_count);
     return ESP_OK;
+}
+
+void automation_tick_start(automation_t *au)
+{
+    if (au->tick_timer && !esp_timer_is_active(au->tick_timer)) {
+        // A race with another start only returns ESP_ERR_INVALID_STATE.
+        esp_timer_start_periodic(au->tick_timer, (uint64_t)au->tick_period_ms * 1000);
+    }
+}
+
+void automation_tick_stop(automation_t *au)
+{
+    if (au->tick_timer) {
+        esp_timer_stop(au->tick_timer);
+    }
 }
 
 void automation_manager_on_frame(const can_tagged_frame_t *frame)

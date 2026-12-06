@@ -73,7 +73,7 @@ Firmware component. `CMakeLists.txt` lists sources and, when `tools/.venv` exist
 - `ble_ota.c`, `ble_ota.h` — OTA GATT service (`CADA01xx`).
 - `ble_appchan.c`, `ble_appchan.h` — app-channel GATT (`CADA02xx`): Tesla status and pairing commands.
 
-`automation/` — one `.c` per behaviour. `automation.h` is the `automation_t` hooks (`on_frame`, `on_tick`, `on_config`). `automation_manager.c` is the registry and the tick timers.
+`automation/` — one `.c` per behaviour. `automation.h` is the `automation_t` hooks (`on_frame`, `on_tick`, `on_config`). `automation_manager.c` is the registry and the tick timers. An automation with `tick_on_demand` gets its timer created stopped and runs it with `automation_tick_start` / `automation_tick_stop` (`auto_high_beam` only while a hold is pending, `battery_preheat` only while preheat is on; its 1 s `DASHKIT_status` report has its own timer). The injector tasks (`ac_swing`, `climate_keep`, `sport_kickdown`, `vc_inject`) poll every 2 ms only while active and otherwise block on a task notification, given by whatever arms them; a new path that arms one must notify it.
 
 - `wiper_off.c` — OFF to AUTO wipers while Autosteer or TACC is on. Sends beside the car's own stalk and switch frames.
 - `auto_high_beam.c` — long press of the high-beam button re-enables DAS Auto. Needs a fresh `VCFRONT_lightingJuniper`.

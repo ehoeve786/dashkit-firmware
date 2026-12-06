@@ -59,6 +59,7 @@ static volatile bool     s_active = false;
 static volatile int64_t  s_deadline_us = 0;
 
 static void climate_keep_inject_task(void *arg);
+static TaskHandle_t s_task;  // the injector; sleeps while not keeping climate
 
 static void save_config(void)
 {
@@ -126,6 +127,7 @@ static void start_injection(void)
 
     s_deadline_us = now + (int64_t)s_keep_minutes * 60 * 1000 * 1000;
     s_active = true;
+    if (s_task) xTaskNotifyGive(s_task);
     ESP_LOGW(TAG, "START keeping climate ON for %umin (L=0x%02X R=0x%02X power=0x%02X)",
              s_keep_minutes,
              s_snapshot.data[0], s_snapshot.data[1], s_snapshot.data[3]);
@@ -139,7 +141,7 @@ static void climate_keep_init(automation_t *self)
     s_snapshot_valid = false;
     s_active = false;
     xTaskCreatePinnedToCore(climate_keep_inject_task, "climate_keep_inj", 4096,
-                            NULL, 5, NULL, 0);
+                            NULL, 5, &s_task, 0);
     ESP_LOGI(TAG, "climate-keep ready (%s), window=%umin, keep-mode=%d",
              s_enabled ? "ENABLED" : "disabled",
              s_keep_minutes, HVAC_KEEP_MODE);
@@ -210,6 +212,8 @@ static void climate_keep_inject_task(void *arg)
     while (true) {
         if (!s_active) {
             follow = (can_follow_t){ 0 };
+            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);  // until start_injection()
+            continue;
         } else {
             int64_t now = esp_timer_get_time();
             if (now >= s_deadline_us) {

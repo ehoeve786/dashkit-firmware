@@ -73,6 +73,7 @@ static dbc_sig_t    s_sig_mux;
 static dbc_sig_t    s_vent_sigs[VENT_SIG_COUNT];
 
 static void inject_task(void *arg);
+static TaskHandle_t s_task;  // the injector; sleeps while swing is off
 
 static void save_config(void)
 {
@@ -127,7 +128,7 @@ static void ac_swing_init(automation_t *self)
         return;
     }
     s_ready = true;
-    xTaskCreatePinnedToCore(inject_task, "ac_swing_inj", 4096, NULL, 5, NULL, 0);
+    xTaskCreatePinnedToCore(inject_task, "ac_swing_inj", 4096, NULL, 5, &s_task, 0);
     ESP_LOGI(TAG, "AC swing READY, side %u, intensity %u", s_side, s_intensity);
 }
 
@@ -176,6 +177,7 @@ static void toggle(void)
     }
     s_on_since_us = esp_timer_get_time();
     s_on = true;
+    if (s_task) xTaskNotifyGive(s_task);
     ESP_LOGW(TAG, "ON");
 }
 
@@ -292,7 +294,11 @@ static void inject_task(void *arg)
             }
             can_frame_send(VENT_BUS, VENT_MSG, &f);
         }
-        vTaskDelay(pdMS_TO_TICKS(INJECT_MS));
+        if (s_on) {
+            vTaskDelay(pdMS_TO_TICKS(INJECT_MS));
+        } else {
+            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);  // until toggle() turns it on
+        }
     }
 }
 

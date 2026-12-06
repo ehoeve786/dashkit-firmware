@@ -153,8 +153,9 @@ idf.py -B build-listen-only -D SDKCONFIG=build-listen-only/sdkconfig \
 |------|----------|
 | `main/can/` | MCP251xFD driver, CAN manager, app CAN filter, DBC signal layer |
 | `main/ble/` | NimBLE GATT server, OTA service, app channel |
-| `main/controls/` | Vehicle control commands, battery preheat |
-| `main/automation/` | One file per automation, plus the registry |
+| `main/features.c` | Every command, hold, tap, rule and automation |
+| `main/controls/` | Runs the commands and holds |
+| `main/automation/` | Runs the automations, rules and multi-finger taps |
 | `main/tesla/` | Tesla BLE key enrollment and vehicle-command client |
 | `main/bthome/` | BTHome button listener |
 | `components/tesla-protocol/` | Tesla vehicle-command crypto, session, protobufs |

@@ -221,7 +221,7 @@ static void handle_bthome(const uint8_t *addr, const uint8_t *p, uint8_t len)
     }
     if (button == BUTTON_PRESS || button == BUTTON_LONG_PRESS ||
         button == BUTTON_HOLD) {
-        esp_err_t err = vehicle_control_submit(VC_CMD_GLOVEBOX, 1);
+        esp_err_t err = vehicle_control_submit(0x0F, 1);   // glovebox, in features.c
         if (err != ESP_OK) {
             ESP_LOGW(TAG, "Glovebox submit failed: %s", esp_err_to_name(err));
         }

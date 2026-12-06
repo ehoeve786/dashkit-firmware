@@ -162,7 +162,7 @@ idf.py -B build-listen-only -D SDKCONFIG=build-listen-only/sdkconfig \
 | `tools/` | DBC/proto codegen, host tests, OTA publishing |
 | `web-flasher/` | Browser installer: erases a DashKit over USB and flashes the latest published release |
 
-The DBC tables (`main/can/dbc/dbc_generated.{c,h}`) are generated from `dbc/used_messages.txt` and committed. If `tools/.venv` exists, `idf.py build` regenerates them automatically:
+The DBC tables (`main/can/dbc/dbc_generated.{c,h}`) are generated from `dbc/used_messages.txt` plus the messages `main/features.c` names, and committed. If `tools/.venv` exists, `idf.py build` regenerates them automatically:
 
 ```bash
 python3 -m venv tools/.venv && tools/.venv/bin/pip install -r tools/requirements.txt

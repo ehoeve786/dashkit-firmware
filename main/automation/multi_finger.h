@@ -6,20 +6,8 @@
 extern "C" {
 #endif
 
-typedef enum {
-    MULTI_FINGER_ACTION_NONE        = 0,  // unbound / disabled
-    MULTI_FINGER_ACTION_GLOVEBOX    = 1,
-    MULTI_FINGER_ACTION_PREHEAT     = 2,
-    MULTI_FINGER_ACTION_MIRROR_FOLD = 3,
-    MULTI_FINGER_ACTION_FRUNK       = 4,
-    MULTI_FINGER_ACTION_TRUNK       = 5,
-    MULTI_FINGER_ACTION_CHARGE_PORT = 6,
-    MULTI_FINGER_ACTION_REAR_FAN    = 7,
-    MULTI_FINGER_ACTION_MIRROR_DIP  = 8,
-    MULTI_FINGER_ACTION_AC_SWING    = 9,
-    MULTI_FINGER_ACTION_UNLATCH_FL  = 10,  // 10..13: door unlatch FL, FR, RL, RR
-    MULTI_FINGER_ACTION_UNLATCH_RR  = 13,
-} multi_finger_action_t;
+// The action codes are the rows of g_feature_taps in main/features.c.
+#define MULTI_FINGER_ACTION_NONE  0   // unbound / disabled
 
 #define MULTI_FINGER_MIN_FINGERS  3
 #define MULTI_FINGER_MAX_FINGERS  5

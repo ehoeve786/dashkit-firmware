@@ -20,6 +20,7 @@ Layout assumptions (asserted, fail loud on violation):
 
 import argparse
 import os
+import re
 import sys
 
 try:
@@ -86,13 +87,30 @@ def c_float(x):
     return repr(float(x))
 
 
-def generate(dbc_path, manifest_path, out_c, out_h):
+def generate(dbc_path, manifest_path, out_c, out_h, features_path=None):
     # strict=False: the full Tesla DBC has a few self-inconsistent messages
     # (e.g. UTC_unixTime) unrelated to our whitelist; don't let them block load.
     db = cantools.database.load_file(dbc_path, strict=False)
     by_name = {m.name: m for m in db.messages}
 
     manifest = load_manifest(manifest_path)
+    # main/features.c adds what its rows use without a manifest edit: a quoted
+    # message name is decoded from bus 1, and "// dbc: NAME BUS [PERIOD_MS]"
+    # says otherwise.
+    if features_path:
+        with open(features_path) as f:
+            text = f.read()
+        listed = {e["name"]: e for e in manifest}
+        found = [(n, int(b), int(p) if p else None)
+                 for n, b, p in re.findall(r"//\s*dbc:\s*(\w+)\s+([01])(?:\s+(\d+))?", text)]
+        found += [(n, 1, None) for n in re.findall(r'"(\w+)"', text) if n in by_name]
+        for name, bus, period_ms in found:
+            if name in listed:
+                listed[name]["role"] = "decode"
+            else:
+                listed[name] = {"name": name, "bus": bus, "role": "decode",
+                                "period_ms": period_ms}
+                manifest.append(listed[name])
     for e in manifest:
         if e["name"] not in by_name:
             sys.stderr.write("error: message '%s' not in %s\n"
@@ -313,8 +331,9 @@ def main():
     ap.add_argument("--whitelist", required=True)
     ap.add_argument("--out-c", required=True)
     ap.add_argument("--out-h", required=True)
+    ap.add_argument("--features")
     args = ap.parse_args()
-    generate(args.dbc, args.whitelist, args.out_c, args.out_h)
+    generate(args.dbc, args.whitelist, args.out_c, args.out_h, args.features)
 
 
 if __name__ == "__main__":

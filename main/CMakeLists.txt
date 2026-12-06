@@ -94,8 +94,10 @@ if(DBC_PY)
                 --whitelist "${DBC_DIR}/used_messages.txt"
                 --out-c     "${DBC_GEN_C}"
                 --out-h     "${DBC_GEN_H}"
+                --features  "${CMAKE_CURRENT_SOURCE_DIR}/features.c"
         DEPENDS "${DBC_DIR}/bus_1_tesla_vehicle.dbc"
                 "${DBC_DIR}/used_messages.txt"
+                "${CMAKE_CURRENT_SOURCE_DIR}/features.c"
                 "${DBC_TOOLS_DIR}/gen_dbc.py"
         COMMENT "Regenerating DBC tables (dbc_generated.{c,h})"
         VERBATIM

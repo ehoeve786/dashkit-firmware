@@ -1,7 +1,7 @@
 #include "automation.h"
 #include "multi_finger.h"
+#include "feature_rows.h"
 #include "vehicle_control.h"
-#include "battery_preheat.h"
 #include "ble_server.h"
 #include "dbc.h"
 
@@ -33,8 +33,6 @@ static const char *TAG = "multi_finger";
 
 // Action bound to each finger count, indexed by (fingers - MULTI_FINGER_MIN_FINGERS).
 static volatile uint8_t s_actions[ACTION_SLOTS] = { MULTI_FINGER_ACTION_NONE };
-static volatile bool     s_mirrors_folded = false;
-static volatile bool     s_charge_port_open = false;
 // Peak touch-point count seen during the current gesture; the action is fired on
 // release based on this peak so 3/4/5-finger taps can be told apart (fingers land
 // one at a time, passing through the lower counts).
@@ -101,57 +99,21 @@ static void set_action(uint8_t fingers, uint8_t action)
     }
 }
 
+// The taps are the rows of g_feature_taps in main/features.c.
 static void fire_action(uint8_t fingers, uint8_t action)
 {
-    switch (action) {
-    case MULTI_FINGER_ACTION_GLOVEBOX:
-        ESP_LOGI(TAG, "%u-finger tap -> glovebox", fingers);
-        vehicle_control_submit(VC_CMD_GLOVEBOX, 1);
-        break;
-    case MULTI_FINGER_ACTION_PREHEAT:
-        ESP_LOGI(TAG, "%u-finger tap -> battery preheat toggle", fingers);
-        vehicle_control_submit(VC_CMD_BATTERY_PREHEAT,
-                               battery_preheat_enabled() ? 0 : 1);
-        break;
-    case MULTI_FINGER_ACTION_MIRROR_FOLD:
-        s_mirrors_folded = !s_mirrors_folded;
-        ESP_LOGI(TAG, "%u-finger tap -> mirrors %s", fingers,
-                 s_mirrors_folded ? "fold" : "unfold");
-        vehicle_control_submit(VC_CMD_MIRROR_FOLD, s_mirrors_folded ? 1 : 2);
-        break;
-    case MULTI_FINGER_ACTION_FRUNK:
-        ESP_LOGI(TAG, "%u-finger tap -> frunk", fingers);
-        vehicle_control_submit(VC_CMD_CLOSURE, 2);  // FRONT_TRUNK
-        break;
-    case MULTI_FINGER_ACTION_TRUNK:
-        ESP_LOGI(TAG, "%u-finger tap -> trunk", fingers);
-        vehicle_control_submit(VC_CMD_CLOSURE, 1);  // REAR_TRUNK
-        break;
-    case MULTI_FINGER_ACTION_CHARGE_PORT:
-        s_charge_port_open = !s_charge_port_open;
-        ESP_LOGI(TAG, "%u-finger tap -> charge port %s", fingers,
-                 s_charge_port_open ? "open" : "close");
-        vehicle_control_submit(s_charge_port_open ? VC_CMD_CHARGE_PORT_OPEN
-                                                  : VC_CMD_CHARGE_PORT_CLOSE, 1);
-        break;
-    case MULTI_FINGER_ACTION_REAR_FAN:
-        ESP_LOGI(TAG, "%u-finger tap -> rear fan toggle", fingers);
-        vehicle_control_submit(VC_CMD_REAR_FAN_TOGGLE, 0);
-        break;
-    case MULTI_FINGER_ACTION_MIRROR_DIP:
-        ESP_LOGI(TAG, "%u-finger tap -> mirror dip toggle", fingers);
-        vehicle_control_submit(VC_CMD_MIRROR_DIP_TOGGLE, 0);
-        break;
-    case MULTI_FINGER_ACTION_AC_SWING:
-        ESP_LOGI(TAG, "%u-finger tap -> AC swing toggle", fingers);
-        vehicle_control_submit(VC_CMD_AC_SWING_TOGGLE, 0);
-        break;
-    case MULTI_FINGER_ACTION_UNLATCH_FL ... MULTI_FINGER_ACTION_UNLATCH_RR:
-        ESP_LOGI(TAG, "%u-finger tap -> door unlatch %u", fingers, action - MULTI_FINGER_ACTION_UNLATCH_FL);
-        vehicle_control_submit(VC_CMD_DOOR_UNLATCH, action - MULTI_FINGER_ACTION_UNLATCH_FL);
-        break;
-    default:
-        break;
+    static bool s_alt[32];   // per row: the next tap sends the alt command
+    for (size_t i = 0; i < g_feature_tap_count; i++) {
+        const feature_tap_t *t = &g_feature_taps[i];
+        if (t->action != action) continue;
+        bool alt = false;
+        if (t->alt_opcode) {
+            alt = t->is_on ? t->is_on() : (i < 32 && s_alt[i]);
+            if (i < 32) s_alt[i] = !alt;
+        }
+        ESP_LOGI(TAG, "%u-finger tap -> %s%s", fingers, t->name, alt ? " (alt)" : "");
+        vehicle_control_submit(alt ? t->alt_opcode : t->opcode, alt ? t->alt_value : t->value);
+        return;
     }
 }
 

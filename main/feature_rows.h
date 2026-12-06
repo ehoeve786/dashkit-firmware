@@ -53,6 +53,20 @@ typedef struct {
     uint8_t        repeat;
 } feature_rule_t;
 
+// What a multi-finger tap bound to `action` does: the same as the app sending
+// `opcode` with `value`. With alt_opcode set, taps alternate between that and
+// the alt command, starting with opcode/value; `is_on`, if set, picks instead
+// (true = send the alt command).
+typedef struct {
+    uint8_t     action;      // the code the app binds; unique, not 0
+    const char *name;
+    uint8_t     opcode;
+    uint16_t    value;
+    uint8_t     alt_opcode;  // 0 = none
+    uint16_t    alt_value;
+    bool      (*is_on)(void);
+} feature_tap_t;
+
 // A setting saved across reboots, by opcode. For automations written in
 // features.c; rules use it for their on/off.
 uint16_t feature_setting_get(uint8_t opcode, uint16_t fallback);
@@ -69,3 +83,5 @@ extern const feature_command_t g_feature_commands[];
 extern const size_t            g_feature_command_count;
 extern const feature_hold_t    g_feature_holds[];
 extern const size_t            g_feature_hold_count;
+extern const feature_tap_t     g_feature_taps[];
+extern const size_t            g_feature_tap_count;

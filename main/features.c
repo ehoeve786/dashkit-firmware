@@ -1,8 +1,16 @@
-// All commands and holds. To add one, add a row here.
-// The messages they use must be in dbc/used_messages.txt.
+// All commands, holds, rules and automations. To add one, edit this file only.
+//
+// A CAN message named here that dbc/used_messages.txt doesn't list is decoded
+// from the vehicle bus (bus 1); the build regenerates the DBC tables. For the
+// chassis bus, or a period the DBC lacks, add a line like:
+//   // dbc: <message> <bus> [<period in ms>]     e.g. bus 0, period 100
+//
+// The app side of a feature is a row in dashkit-features.json in the dashpilot
+// repo, with the same opcode. Use an opcode from 0x60 up that nothing else takes.
 
 #include "feature_rows.h"
 #include "vehicle_control.h"
+#include "battery_preheat.h"
 #include "dbc.h"
 #include "automation.h"
 
@@ -50,6 +58,27 @@ const feature_hold_t g_feature_holds[] = {
     { VC_CMD_MIRROR_DIP_TOGGLE, "mirror dip", "UI_vehicleControl", "UI_mirrorDipOnReverse",     mirror_dip_pick, in_reverse },
 };
 const size_t g_feature_hold_count = COUNT(g_feature_holds);
+
+// ---- Multi-finger taps ----
+// What the app can bind to a 3-, 4- or 5-finger tap on the car's screen, by
+// action code ("gesture" in dashkit-features.json). Never reuse a code.
+const feature_tap_t g_feature_taps[] = {
+    // action  name                  opcode                    value  alt_opcode                 alt_value  is_on
+    { 1,  "glovebox",            VC_CMD_GLOVEBOX,          1 },
+    { 2,  "battery preheat",     VC_CMD_BATTERY_PREHEAT,   1, VC_CMD_BATTERY_PREHEAT,   0, battery_preheat_enabled },
+    { 3,  "mirror fold",         VC_CMD_MIRROR_FOLD,       1, VC_CMD_MIRROR_FOLD,       2 },   // fold, then unfold
+    { 4,  "frunk",               VC_CMD_CLOSURE,           2 },
+    { 5,  "trunk",               VC_CMD_CLOSURE,           1 },
+    { 6,  "charge port",         VC_CMD_CHARGE_PORT_OPEN,  1, VC_CMD_CHARGE_PORT_CLOSE, 1 },
+    { 7,  "rear fan",            VC_CMD_REAR_FAN_TOGGLE,   0 },
+    { 8,  "mirror dip",          VC_CMD_MIRROR_DIP_TOGGLE, 0 },
+    { 9,  "AC swing",            VC_CMD_AC_SWING_TOGGLE,   0 },
+    { 10, "unlatch front left",  VC_CMD_DOOR_UNLATCH,      0 },
+    { 11, "unlatch front right", VC_CMD_DOOR_UNLATCH,      1 },
+    { 12, "unlatch rear left",   VC_CMD_DOOR_UNLATCH,      2 },
+    { 13, "unlatch rear right",  VC_CMD_DOOR_UNLATCH,      3 },
+};
+const size_t g_feature_tap_count = COUNT(g_feature_taps);
 
 // ---- Rules: when the car does X, send Y ----
 // Row: { app setting opcode, name, { conditions }, msg, sig, value, repeat }

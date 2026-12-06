@@ -59,6 +59,10 @@ CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 # OTA rollback (a runtime-crashing image must roll back, not brick)
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 
+# -O2 instead of the -Og debug default. `idf.py build` fails if the image no
+# longer fits the 2 MB ota_0/ota_1 slots.
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+
 # FreeRTOS
 CONFIG_FREERTOS_HZ=1000
 CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y

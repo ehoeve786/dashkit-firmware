@@ -135,7 +135,10 @@ static volatile uint8_t s_recv_idx;
 // pool it came from, once the packet has gone out, so a device whose link is behind (a phone in a call, an
 // iPhone's 30 ms connection interval) runs out of its own buffers and misses packets, instead of filling the
 // shared pool that the other device's packets and every ATT response need. Nobody waits for anybody.
-#define STREAM_PKTS     8                                         // packets per device in flight (about 4.5 KB each device)
+// Not more: 8 (5599e8a) stalled another phone's GATT discovery while one phone streamed. A 512-byte notify goes to
+// the controller in ACL fragments taken from NimBLE's shared msys pool, which also carries every ATT response, so
+// a deep per-device pool let one link take all of it (suspected, 2026-12-07; see HANDOFF).
+#define STREAM_PKTS     3                                         // packets per device in flight
 #define STREAM_LEADING  16                                        // room for the ATT, L2CAP and HCI headers
 #define STREAM_BLOCK    (sizeof(struct os_mbuf) + sizeof(struct os_mbuf_pkthdr) + STREAM_LEADING + 512)
 static os_membuf_t         s_stream_mem[MAX_CONNS][OS_MEMPOOL_SIZE(STREAM_PKTS, STREAM_BLOCK)];

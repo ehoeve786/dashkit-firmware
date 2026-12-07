@@ -119,6 +119,7 @@ typedef struct {
     uint32_t            stall_max_boot_us; // longest read step or busy gap since boot (test diagnostics)
     volatile bool       stream_ready;      // filters programmed, chip in normal mode
     mcpfd_stats_t       stats_reported;    // snapshot at the last report
+    uint8_t             health_reports;    // reports since the last health line
     volatile uint32_t   step_max_us;       // longest single service step
     volatile uint32_t   busy_gap_max_us;   // longest gap between steps while frames were waiting
     mcp251xfd_rx_clock_t rx_clock;
@@ -466,6 +467,16 @@ static void overflow_report_cb(void *arg)
                  (unsigned long)now.rx_head_glitch, (unsigned long)now.rx_head_unconfirmed,
                  (unsigned long)now.rx_bad_status,
                  (unsigned long)now.rx_desync, (unsigned long)now.spi_errors);
+    }
+    // Once a minute, even when all is well, so a log shows the link stayed clean.
+    if (++ctx->health_reports >= 60 / secs) {
+        ctx->health_reports = 0;
+        uint32_t trec = 0;
+        bool ok = read_reg32(ctx, REG_C1TREC, &trec) == ESP_OK;  // -1: the read failed
+        ESP_LOGI(TAG, "bus%u health: spi errors %lu, overflows %lu, TEC %d, REC %d, stall max %lu ms",
+                 ctx->bus_id, (unsigned long)now.spi_errors, (unsigned long)ov,
+                 ok ? (int)((trec >> 8) & 0xFF) : -1, ok ? (int)(trec & 0xFF) : -1,
+                 (unsigned long)(ctx->stall_max_boot_us / 1000));
     }
     ctx->stats_reported = now;
 }

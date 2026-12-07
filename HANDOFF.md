@@ -65,6 +65,9 @@ Flashed ≈2026-12-07 02:04Z by the owner: the CI build of `36429f8` ("V,Dec  7 
   - `can2ble`, `can2usb`, `veh_ctrl`: core 0, priority 5.
   - `lanes`: unpinned, priority 1, 3 KB stack. Keep large work out of lanes.
 
+## CAN health line (2026-12-07)
+`mcp251xfd: busN health: spi errors S, overflows O, TEC T, REC R, stall max M ms` once a minute per bus (counters since boot; TEC/REC now; -1 = register read failed). Lets a plain CANLens log prove the 16 MHz SPI is clean before `perf/spi-16mhz` goes upstream. Not flashed or car-tested yet.
+
 ## Upstream sync (2026-12-07)
 Fork `main` = upstream `main` f3ed035 (#128 send beside car, #129 readonly bucket). Every fork branch merged `main` (no rebase, no force-push). The fork already had #128 in an earlier form, so conflicts kept the fork's side (idle-injector sleep, `both` role, counters) plus #128's review fixes: `can_follow_due` never sends a message with no known period (test_dbc 12 checks every sent one has one), and wiper-off can't start a second sequence while one runs. `dbc_generated.*` regenerated unchanged; host tests pass on all 21 branches.
 

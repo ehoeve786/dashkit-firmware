@@ -2,7 +2,7 @@
 
 For the next agent or model picking this up with no history.
 
-Last updated: 2026-12-07 16:50Z. Times are UTC (YYYY-MM-DD HH:MMZ), taken from GitHub; "≈" marks times taken from session logs or relayed by the Dispatcher.
+Last updated: 2026-12-07 17:05Z. Times are UTC (YYYY-MM-DD HH:MMZ), taken from GitHub; "≈" marks times taken from session logs or relayed by the Dispatcher.
 
 Read `AGENTS.md` too: it describes the code layout. It was written on `wifi-stream`, the branch the DashKit ran until 2026-12-07.
 
@@ -76,6 +76,8 @@ Flashed ≈2026-12-07 02:04Z by the owner: the CI build of `36429f8` ("V,Dec  7 
    - 1c. Keep the latest frame per (bus, id) for a full device and send it first next batch, instead of dropping.
    - 1d. After encryption, `ble_gap_update_params` to request a 15–30 ms interval with latency 0, and log the result.
    - 1e. Sticky primary (a newer subscriber does not take over unless it claims), and round-robin send order.
+   - Update ≈2026-12-07 16:40Z (owner: "why is it lagging on my iPhone"): since DashPilot's boot / link-service fix (dashpilot `60c7d12`, 2026-12-07 13:56Z) the Android phone holds its DashKit link permanently (headless session, autoConnect), so the two-phone case is now **constant**, not occasional. Lag was first raised ≈2026-12-05, before that fix, so the fix does not create it but removes the times it went away. Both apps claim by default (0x4F 00, "DashKit controls the car" on), so `ble_stream_pick_primary` makes the newest subscriber primary: a background Android reconnect takes primary (and the diagnostic records) from an iPhone in active use. Per-device pools mean the Android link does not drop the iPhone's packets directly; the iPhone's own 3-packet pool and radio time shared with the second link (Android asks for LOW_POWER while in the background) are the suspects. 1a proves it. App-side counterpart: dashpilot HANDOFF TODO 0d.
+   - Quick A/B for the owner: tap **Stop** on the Android "DashKit" notification (or turn Bluetooth off on the Android phone), then compare the iPhone dash; reopen DashPilot on Android afterwards to restore the link.
    - Drive test plan:
      - Baseline with both phones.
      - iPhone alone.

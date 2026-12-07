@@ -66,6 +66,10 @@ Flashed ≈2026-12-07 02:04Z by the owner: the CI build of `36429f8` ("V,Dec  7 
   - `lanes`: unpinned, priority 1, 3 KB stack. Keep large work out of lanes.
 
 ## TODO (each needs the owner's go-ahead before code, merge or flash)
+0b3. (2026-12-07) Branch `perf/gatt-build-id`: a new **build id service CADA0400** with characteristic CADA0401 (read, no encryption), holding the first 8 bytes of the image's ELF SHA-256.
+   - It's registered **last**, so no existing handle moves; a bonded iPhone's GATT cache stays valid.
+   - DashPilot (`perf/gatt-cache-keep`) keeps Android's GATT cache while this id matches what it last read, instead of clearing it on every connect. The clearing had cost a full rediscovery at ATT MTU 23, ≈2.3 s per cold connect.
+   - Rule for future GATT changes: add new services or characteristics after the existing ones. Any layout change also changes the build id, so DashPilot rediscovers once.
 0b2. (2026-12-07, from the owner's cold-open serial log after 08df71a) The timings after `Connected` (Android, handle 3, peer ..:CE:87):
    - Encryption +150 ms (encrypt-on-connect works). The CCCD is restored from the bond, so `Notifications enabled` comes at +153 ms.
    - MTU +246 ms.

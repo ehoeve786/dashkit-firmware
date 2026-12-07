@@ -139,6 +139,7 @@ On this branch the comma 3X USB line `C,1,7f0,<hex>` is `COMMA_status`. `can_man
 ## Conventions
 
 - **Always send the owner the `.bin` file itself** after every green firmware build (owner's standing instruction, 2026-12-07): download the CI artifact `dashkit-firmware-<sha>` (`gh api repos/ehoeve786/dashkit-firmware/actions/artifacts/<id>/zip`), unzip, and send `dashkit-firmware.bin` renamed `dashkit-firmware-<shortsha>.bin` with its sha256, plus the run and artifact links. Never flash without the owner's word. The artifact zip is served from an Azure host (`productionresultsNN.blob.core.windows.net`); if the proxy blocks it, name the host so the owner can allow it.
+- A dated log of DashKit Firmware Bot work is in `HANDOFF.md` under **DashKit Firmware Bot work log**.
 
 Update this file, on `wifi-stream` only, in the same commit as any change on this branch. New paths, behavior, and open work go here before the commit. Do not add it to `main`.
 

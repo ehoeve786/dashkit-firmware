@@ -115,3 +115,19 @@ Serial log reading, owner's paste ≈2026-12-07 16:39Z (DashKit uptime ≈14.5 h
 - **DashPilot** (`comma-via-dashkit`): the phone app that receives the BLE stream. It also sends BLE OTA (use it for installs) and sets the CAN filter. App-side lag fixes 2a/2b and the charging "Limited by" logic live there.
 - **dashkitd.py on the C3X** (not in git): it drives the USB OTA path (`O,`/`K`/`O,ok`). During a transfer it must hold every other writer (sport_kd etc.), wait at least 15 s after the restart, and reopen without toggling DTR/RTS.
 - **CANLens:** its #41–#43 implement the comma install path (TCP 62402 to dashkitd). Its CAN recordings are the way to check bus behaviour (e.g. 0x27D).
+
+## DashKit Firmware Bot work log
+
+Times in this section are America/Vancouver (Pacific). Commit times are `git show` committer dates. Rows with no SHA use the date of the work only.
+
+| Date | What | Branch | SHA |
+|---|---|---|---|
+| 2026-12-01 | Review of `main`. Findings: #109 pairing-cancel race, #115 wiper_off missing freshness, #114 signal_off stale lamp state, #101 can_filter publish barrier, stale README. | `main` | [026d3cf](https://github.com/ehoeve786/dashkit-firmware/commit/026d3cfe488bcac5719010ae0212bce3bd8069d4) (committed 2026-11-28, 2:08 PM) |
+| 2026-12-01 | Synced fork branches with upstream. | | |
+| 2026-11-30, 10:45 AM | Fix: pairing-cancel race, stale wiper-off and signal-off gates, can_filter publish barrier. Host tests passed. No `idf.py` build, no on-car test. | `fix/review-stale-state-and-pairing-cancel` | [2084485](https://github.com/ehoeve786/dashkit-firmware/commit/2084485258e28c4200325e477bbf8de9e9700b1e) |
+| 2026-12-06, 1:21 PM | That fix branch was later rewritten by others. Current tip: | `fix/review-stale-state-and-pairing-cancel` | [1573450](https://github.com/ehoeve786/dashkit-firmware/commit/1573450c196f7e0bdbc4e90f586d12a93e260306) |
+| 2026-12-01, 10:04 AM | Added `AGENTS.md`. The branch was later deleted from the fork; the commit remains. | `wifi-stream` | [87be842](https://github.com/ehoeve786/dashkit-firmware/commit/87be8420a79389453a46a6ddf43e5b4238af98be) |
+| 2026-12-01 | Added `AGENTS.md` to the other fork branches, then removed it from the three branches that head open upstream PRs (#111, #103, #121) by force-pushing each back to its prior tip. Rule since then: never touch branches that head open upstream PRs. | `fix/ota-owner-conn`, `fix/ble-state-host-task`, `ble-multi-device` | restored to [6d70d5d](https://github.com/ehoeve786/dashkit-firmware/commit/6d70d5d77cfc9977cbc8b98b766165b3179a2aa5), [de898a7](https://github.com/ehoeve786/dashkit-firmware/commit/de898a7b6ee09ee7d622f0a7afc2100dcf697ba6), [c4ebc5d](https://github.com/ehoeve786/dashkit-firmware/commit/c4ebc5d02db42348d56bd9d76836d67018404ebb) |
+| 2026-12-03 | Home Assistant security assessment and tiered command policy. Analysis only, no code. Key points: no IP stack in the firmware; a bonded BLE device has full control; unsigned OTA; no secure boot or NVS encryption; raw CAN TX via `host_tx` on `wifi-stream`. Recommendation: a gateway with an opcode tier table (Drive / Park-only / blocked), HMAC and nonce, an arm step, rate limits, fail-closed. | | |
+| 2026-12-07 | Read-only PR, review, and CI triage. #121 has 3 unanswered wpmed92 comments; the PR heads were rewritten on 2026-12-06 by others; the PRs are 2 behind upstream `main`. | | |
+| 2026-12-07 | Read-only review of this file. TODO 5: `0x27D` is `APS_eacMonitor` (`dbc/bus_1_tesla_vehicle.dbc`:702–705), sent by the car, not by this firmware. TODO 3, 6, and 7 confirmed not done (`tesla_ble_client.c`:356–357, `ble_server.c`:447–449). | `comma-via-dashkit` | |

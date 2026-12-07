@@ -1036,7 +1036,9 @@ static const struct ble_gatt_svc_def s_can_svc_def[] = {
             {
                 .uuid = &s_control_uuid.u,
                 .access_cb = gatt_control_access,
-                .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_ENC,
+                // Write without response too (a flag, no handle moves): the app sends its role and compact setting
+                // and its pings this way, so a cold connect waits for one fewer ATT round trip each. Still encrypted.
+                .flags = BLE_GATT_CHR_F_WRITE | BLE_GATT_CHR_F_WRITE_NO_RSP | BLE_GATT_CHR_F_WRITE_ENC,
             },
             {
                 .uuid = &s_version_uuid.u,

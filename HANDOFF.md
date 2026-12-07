@@ -66,6 +66,7 @@ Flashed ≈2026-12-07 02:04Z by the owner: the CI build of `36429f8` ("V,Dec  7 
   - `lanes`: unpinned, priority 1, 3 KB stack. Keep large work out of lanes.
 
 ## TODO (each needs the owner's go-ahead before code, merge or flash)
+0b4. (2026-12-07) Branch `perf/control-write-no-rsp`: the control characteristic also takes write-without-response. It's a flag only, so no handle moves. It's still encrypted, and the non-active-handle rule still applies (a refused no-response write is just dropped). DashPilot (`perf/setup-no-rsp`) sends its role and compact writes this way, which saves a round trip each on connect; Android's LE interval is clamped at 30 ms on the owner's phone (dashpilot HANDOFF 0k). The firmware logs no `Interval` line for those updates because the 30 → 30 ms update changes nothing, so the controller reports no event.
 0b3. (2026-12-07) Branch `perf/gatt-build-id`: a new **build id service CADA0400** with characteristic CADA0401 (read, no encryption), holding the first 8 bytes of the image's ELF SHA-256.
    - It's registered **last**, so no existing handle moves; a bonded iPhone's GATT cache stays valid.
    - DashPilot (`perf/gatt-cache-keep`) keeps Android's GATT cache while this id matches what it last read, instead of clearing it on every connect. The clearing had cost a full rediscovery at ATT MTU 23, ≈2.3 s per cold connect.

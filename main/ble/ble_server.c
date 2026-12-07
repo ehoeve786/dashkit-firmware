@@ -119,6 +119,8 @@ typedef struct {
     bool     claimed;          // asked to drive the vehicle (0x4F 00); reset on reconnect
     bool     compact;          // asked for compact CAN packets (0x52 01); reset on reconnect
     uint32_t claim_seq;        // order of its last claim (unclaimed -> claimed), 0 = never; picks the primary
+    uint32_t itvl_ask_s;       // when we last asked for 15-30 ms (now_s)
+    uint8_t  itvl_tries;       // asks since the link was last <= 30 ms (ble_conn_should_reask)
 } conn_slot_t;
 
 static conn_slot_t s_conns[MAX_CONNS];
@@ -271,6 +273,8 @@ static void slot_open(conn_slot_t *slot, uint16_t handle)
     slot->claimed = false;
     slot->compact = false;
     slot->claim_seq = 0;
+    slot->itvl_ask_s = 0;
+    slot->itvl_tries = 0;
     can_filter_open((uint8_t)(slot - s_conns));
 }
 
@@ -298,8 +302,8 @@ static int conn_count(void)
 
 // Asks a device for a short (15-30 ms) or long (60-90 ms) connection interval, within Apple's rules (min >= 15 ms,
 // max >= min + 15 ms, timeout >= 3 x max). Called with fast = true when a device subscribes to the stream: both
-// phones show live data. The phone may refuse or change it later (Android asks for low power in the background);
-// the CONN_UPDATE log shows what it granted.
+// phones show live data. The phone may refuse or change it later; CONN_UPDATE logs what it granted and asks again
+// (ble_conn_should_reask) while a streaming device sits above 30 ms.
 static void request_conn_params(uint16_t conn_handle, bool fast)
 {
     struct ble_gap_upd_params p = {
@@ -308,6 +312,11 @@ static void request_conn_params(uint16_t conn_handle, bool fast)
         .latency = 0,
         .supervision_timeout = 400,             // 10 ms units: 4 s
     };
+    conn_slot_t *slot = slot_by_handle(conn_handle);
+    if (slot && fast) {
+        slot->itvl_ask_s = now_s();
+        slot->itvl_tries++;
+    }
     int rc = ble_gap_update_params(conn_handle, &p);
     ESP_LOGI(TAG, "Connection %d: asked for a %s interval (%u-%u ms): rc=%d", conn_handle, fast ? "short" : "long",
              (unsigned)(p.itvl_min * 5 / 4), (unsigned)(p.itvl_max * 5 / 4), rc);
@@ -480,8 +489,22 @@ static int gap_event_handler(struct ble_gap_event *event, void *arg)
 
     case BLE_GAP_EVENT_CONN_UPDATE: {
         struct ble_gap_conn_desc desc;
-        if (ble_gap_conn_find(event->conn_update.conn_handle, &desc) == 0)
-            ESP_LOGI(TAG, "Interval %d ms (handle=%d, status=%d)", desc.conn_itvl * 5 / 4, event->conn_update.conn_handle, event->conn_update.status);
+        uint16_t h = event->conn_update.conn_handle;
+        if (ble_gap_conn_find(h, &desc) != 0) break;
+        int st = event->conn_update.status;
+        ESP_LOGI(TAG, "Interval %d.%02d ms, latency %d, timeout %d ms (handle=%d, status=%d)",
+                 desc.conn_itvl * 125 / 100, desc.conn_itvl * 125 % 100, desc.conn_latency,
+                 desc.supervision_timeout * 10, h, st);
+        conn_slot_t *slot = slot_by_handle(h);
+        if (!slot || !slot->subscribed) break;
+        if (st == 0 && desc.conn_itvl <= BLE_FAST_ITVL_MAX) {
+            slot->itvl_tries = 0;
+        } else if (ble_conn_should_reask(desc.conn_itvl, st, slot->itvl_tries, now_s() - slot->itvl_ask_s)) {
+            ESP_LOGW(TAG, "Handle=%d settled outside 15-30 ms; asking again (%u)", h, (unsigned)slot->itvl_tries + 1);
+            request_conn_params(h, true);
+        } else {
+            ESP_LOGW(TAG, "Handle=%d stays outside 15-30 ms (asked %u times)", h, (unsigned)slot->itvl_tries);
+        }
         break;
     }
 
@@ -492,6 +515,7 @@ static int gap_event_handler(struct ble_gap_event *event, void *arg)
                 slot->subscribed = event->subscribe.cur_notify;
                 if (slot->subscribed) {
                     slot->sub_seq = ++s_sub_seq_counter;
+                    slot->itvl_tries = 0;
                     // Every device that takes the stream shows live data: ask each for a short interval.
                     request_conn_params(event->subscribe.conn_handle, true);
                 }
@@ -1150,6 +1174,12 @@ static void stream_stats_report(void)
                 if (h != BLE_HS_CONN_HANDLE_NONE && ble_gap_conn_find(h, &desc) == 0) {
                     itvl = desc.conn_itvl * 5 / 4;
                     lat = desc.conn_latency;
+                    // Still slow after the CONN_UPDATE re-asks ran out: one more ask a minute, no faster.
+                    if (s_conns[i].subscribed && desc.conn_itvl > BLE_FAST_ITVL_MAX
+                        && t - s_conns[i].itvl_ask_s >= BLE_REASK_GAP_S) {
+                        s_conns[i].itvl_tries = 0;
+                        request_conn_params(h, true);
+                    }
                 }
                 ESP_LOGI(TAG, "Stream handle=%d, last minute: %lu sent, %lu held back, %lu failed, %lu merged, "
                          "%lu lost; interval %u ms, latency %u; msys %d/%d free", h, (unsigned long)min->sent,

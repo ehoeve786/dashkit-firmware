@@ -54,6 +54,15 @@ size_t ble_coalesce_pack(const ble_coalesce_t *c, bool packed[BLE_COALESCE_MAX],
 // Removes the frames marked packed (after the packet was sent), keeping the order of the rest.
 void ble_coalesce_remove(ble_coalesce_t *c, const bool packed[BLE_COALESCE_MAX]);
 
+// Connection interval policy: every streaming device should sit at <= 30 ms (BLE_FAST_ITVL_MAX, 1.25 ms units).
+#define BLE_FAST_ITVL_MAX   24
+#define BLE_REASK_MAX_TRIES 5
+#define BLE_REASK_GAP_S     5
+// True if a subscribed device whose link settled at itvl (status = the update's status, 0 = ok) should be asked
+// for 15-30 ms again: it is slower than 30 ms or the update failed, it has had fewer than BLE_REASK_MAX_TRIES
+// asks since it was last fast, and the last ask was at least BLE_REASK_GAP_S ago (no ping-pong with the phone).
+bool ble_conn_should_reask(uint16_t itvl, int status, uint8_t tries, uint32_t since_last_ask_s);
+
 // One connected device, as the primary choice sees it.
 typedef struct {
     bool     receiver;   // encrypted and subscribed to the CAN stream

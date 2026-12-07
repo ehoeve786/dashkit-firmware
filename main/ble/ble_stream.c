@@ -53,7 +53,8 @@ int ble_stream_pick_primary(const ble_stream_cand_t *c, int n)
     for (int pass = 0; pass < 3 && best < 0; pass++) {
         for (int i = 0; i < n; i++) {
             if (!c[i].receiver || (pass < 2 && !c[i].writable) || (pass == 0 && !c[i].claimed)) continue;
-            if (best < 0 || c[i].sub_seq > c[best].sub_seq) best = i;
+            // Among claimed devices the last claim wins, so a resubscribe alone does not move the primary.
+            if (best < 0 || (pass == 0 ? c[i].claim_seq > c[best].claim_seq : c[i].sub_seq > c[best].sub_seq)) best = i;
         }
     }
     return best;

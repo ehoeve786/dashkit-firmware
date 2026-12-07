@@ -2,7 +2,7 @@
 
 For the next agent or model picking this up with no history.
 
-Last updated: 2026-12-07 17:05Z. Times are UTC (YYYY-MM-DD HH:MMZ), taken from GitHub; "≈" marks times taken from session logs or relayed by the Dispatcher.
+Last updated: 2026-12-07 17:30Z. Times are UTC (YYYY-MM-DD HH:MMZ), taken from GitHub; "≈" marks times taken from session logs or relayed by the Dispatcher.
 
 Read `AGENTS.md` too: it describes the code layout. It was written on `wifi-stream`, the branch the DashKit ran until 2026-12-07.
 
@@ -57,9 +57,9 @@ Flashed ≈2026-12-07 02:04Z by the owner: the CI build of `36429f8` ("V,Dec  7 
   - `esp_app_desc_t.version` is always `0.3.2` (from `version.txt`), so the date and time are the only per-build identifier.
 - **BLE stream to phones** (`main/main.c` `can_to_ble_task`, `main/ble/ble_server.c`):
   - Frames are batched for up to 20 ms or 28 frames, then sent to each receiver in turn, primary first.
-  - Each device has its own pool of `STREAM_PKTS = 3` packets in flight. When the pool is full, `ble_server_notify_to` returns `ESP_ERR_NO_MEM` and the **rest of that batch is silently dropped for that device**. This is the main suspect for intermittent dashboard lag with two phones connected.
-  - The firmware never requests connection parameters for phone links.
-  - The primary is the claimed device (0x4F 00), else the newest subscriber (`ble_stream_pick_primary`).
+  - Each device has its own pool of `STREAM_PKTS` packets in flight (3 → **8** on `perf/ble-two-phones`, about 4.5 KB static RAM per device slot, +14 KB in all). When the pool is full, `ble_server_notify_to` returns `ESP_ERR_NO_MEM` and the **rest of that batch is dropped for that device**. On `perf/ble-two-phones` this is counted per device: `Stream handle=N: … sent, … refused (pool full), … failed in the last second` (W, only for a second with a loss) and `Stream handle=N, last minute: …` (I, every minute). The old per-second "Notify failed" line is folded into it.
+  - Connection timing (`perf/ble-two-phones`): each 0x4F role write asks for a short interval (15–30 ms) when the device claims and a long one (60–90 ms) when it is read-only (`request_conn_params`); the existing `Interval … ms` CONN_UPDATE line shows what the phone granted. Before, the firmware never asked.
+  - The primary (`ble_stream_pick_primary`): among claimed writable receivers, the one that **claimed** last (`claim_seq`, bumped only on unclaimed → claimed), so a resubscribe alone no longer moves it; else the newest writable subscriber; else the newest receiver. Before `perf/ble-two-phones` it was the claimed device that subscribed last.
 - **Task layout:**
   - `can_rx`: core 1, priority 10.
   - `can2ble`, `can2usb`, `veh_ctrl`: core 0, priority 5.
@@ -71,11 +71,13 @@ Flashed ≈2026-12-07 02:04Z by the owner: the CI build of `36429f8` ("V,Dec  7 
    - Use dashkitd fixed as described above.
    - Check the boot G line (`boot: reset=… running=… state=pending … last_invalid=…`), the reset reason, and "app confirmed valid" about 10 s later.
 2. **Dashboard lag (two phones):** (raised ≈2026-12-05 01:50Z; turn signals ≈02:05Z, speed ≈02:15Z; fix set proposed ≈02:20Z)
-   - 1a. Per-device counters for NO_MEM drops and notify failures, logged once a second in an M/B line. Do this first: it proves or disproves the cause on one drive.
-   - 1b. `STREAM_PKTS` 3 → 8 (about 15 KB more static RAM). Check free heap; the M line ends with free heap in KB.
-   - 1c. Keep the latest frame per (bus, id) for a full device and send it first next batch, instead of dropping.
-   - 1d. After encryption, `ble_gap_update_params` to request a 15–30 ms interval with latency 0, and log the result.
-   - 1e. Sticky primary (a newer subscriber does not take over unless it claims), and round-robin send order.
+   - **Status ≈2026-12-07 17:30Z:** 1a, 1b, 1d, 1e written on `perf/ble-two-phones` (owner's order: Android fix first, then these). Host tests pass (`tools/test/run_can_host_test.sh`, new `claimed_primary_is_sticky`). Not built with ESP-IDF here (no toolchain): needs the CI build (workflow_dispatch on the branch, after the owner's OK to push), then the owner's OK to flash. Not visible to the app yet (1a is serial log only).
+   - 1a. ✅ (code) Per-device counters for NO_MEM drops and notify failures, logged per second when something is lost and per minute in total. Do this first on the car: it proves or disproves the cause on one drive.
+   - 1b. ✅ (code) `STREAM_PKTS` 3 → 8 (+14 KB static RAM). After flashing, check the free heap at the end of the M line stays comfortable (compare with the value before).
+   - 1c. Keep the latest frame per (bus, id) for a full device and send it first next batch, instead of dropping. Not done; decide after 1a's numbers.
+   - 1d. ✅ (code) Connection parameters by role on each 0x4F write: claimed 15–30 ms, read-only 60–90 ms, latency 0, timeout 4 s; result in the CONN_UPDATE log.
+   - 1e. ✅ (code) Sticky primary: the last claim wins, a resubscribe does not. Round-robin send order not done (the primary-first order costs microseconds; pools are per device).
+   - Acceptance on the car: with the iPhone in use and the Android phone in the background, the serial log shows the iPhone's handle as primary, `Interval 15/30 ms` for the iPhone and 60–90 ms for Android, and no or rare `refused` lines for the iPhone; the owner reports no lag.
    - Update ≈2026-12-07 16:40Z (owner: "why is it lagging on my iPhone"): since DashPilot's boot / link-service fix (dashpilot `60c7d12`, 2026-12-07 13:56Z) the Android phone holds its DashKit link permanently (headless session, autoConnect), so the two-phone case is now **constant**, not occasional. Lag was first raised ≈2026-12-05, before that fix, so the fix does not create it but removes the times it went away. Both apps claim by default (0x4F 00, "DashKit controls the car" on), so `ble_stream_pick_primary` makes the newest subscriber primary: a background Android reconnect takes primary (and the diagnostic records) from an iPhone in active use. Per-device pools mean the Android link does not drop the iPhone's packets directly; the iPhone's own 3-packet pool and radio time shared with the second link (Android asks for LOW_POWER while in the background) are the suspects. 1a proves it. App-side counterpart: dashpilot HANDOFF TODO 0d.
    - Quick A/B for the owner: tap **Stop** on the Android "DashKit" notification (or turn Bluetooth off on the Android phone), then compare the iPhone dash; reopen DashPilot on Android afterwards to restore the link.
    - Drive test plan:

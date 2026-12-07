@@ -118,10 +118,12 @@ typedef struct {
     bool     read_only;        // opted out of driving the vehicle (0x4F 01); reset on reconnect
     bool     claimed;          // asked to drive the vehicle (0x4F 00); reset on reconnect
     bool     compact;          // asked for compact CAN packets (0x52 01); reset on reconnect
+    uint32_t claim_seq;        // order of its last claim (unclaimed -> claimed), 0 = never; picks the primary
 } conn_slot_t;
 
 static conn_slot_t s_conns[MAX_CONNS];
 static uint32_t    s_sub_seq_counter = 0;
+static uint32_t    s_claim_seq_counter = 0;
 static volatile uint16_t s_active_handle = BLE_HS_CONN_HANDLE_NONE;
 // The devices that get the CAN stream, primary first (see ble_server_receivers).
 // Written on the host task into the copy readers are not using, then switched to.
@@ -133,7 +135,7 @@ static volatile uint8_t s_recv_idx;
 // pool it came from, once the packet has gone out, so a device whose link is behind (a phone in a call, an
 // iPhone's 30 ms connection interval) runs out of its own buffers and misses packets, instead of filling the
 // shared pool that the other device's packets and every ATT response need. Nobody waits for anybody.
-#define STREAM_PKTS     3                                         // packets per device in flight
+#define STREAM_PKTS     8                                         // packets per device in flight (about 4.5 KB each device)
 #define STREAM_LEADING  16                                        // room for the ATT, L2CAP and HCI headers
 #define STREAM_BLOCK    (sizeof(struct os_mbuf) + sizeof(struct os_mbuf_pkthdr) + STREAM_LEADING + 512)
 static os_membuf_t         s_stream_mem[MAX_CONNS][OS_MEMPOOL_SIZE(STREAM_PKTS, STREAM_BLOCK)];
@@ -262,6 +264,7 @@ static void slot_open(conn_slot_t *slot, uint16_t handle)
     slot->read_only = false;
     slot->claimed = false;
     slot->compact = false;
+    slot->claim_seq = 0;
     can_filter_open((uint8_t)(slot - s_conns));
 }
 
@@ -287,14 +290,32 @@ static int conn_count(void)
     return n;
 }
 
-// Active = the encrypted, subscribed link that subscribed most recently.
+// Connection timing follows the role: a device that drives (the phone in use) asks for a short interval, one in
+// read-only mode (a phone in the background) for a long one, which leaves the radio to the other. Within Apple's
+// rules (min >= 15 ms, max >= min + 15 ms, timeout >= 3 x max). The phone may refuse; the CONN_UPDATE log shows
+// the result.
+static void request_conn_params(uint16_t conn_handle, bool fast)
+{
+    struct ble_gap_upd_params p = {
+        .itvl_min = fast ? 12 : 48,             // 1.25 ms units: 15 / 60 ms
+        .itvl_max = fast ? 24 : 72,             // 30 / 90 ms
+        .latency = 0,
+        .supervision_timeout = 400,             // 10 ms units: 4 s
+    };
+    int rc = ble_gap_update_params(conn_handle, &p);
+    ESP_LOGI(TAG, "Connection %d: asked for a %s interval (%u-%u ms): rc=%d", conn_handle, fast ? "short" : "long",
+             (unsigned)(p.itvl_min * 5 / 4), (unsigned)(p.itvl_max * 5 / 4), rc);
+}
+
+// Active = see ble_stream_pick_primary: the device that claimed last, else the writable one that subscribed last.
 static void update_active(void)
 {
     ble_stream_cand_t cand[MAX_CONNS];
     for (int i = 0; i < MAX_CONNS; i++) {
         const conn_slot_t *s = &s_conns[i];
         cand[i] = (ble_stream_cand_t){
-            s->handle != BLE_HS_CONN_HANDLE_NONE && s->encrypted && s->subscribed, !s->read_only, s->sub_seq, s->claimed };
+            s->handle != BLE_HS_CONN_HANDLE_NONE && s->encrypted && s->subscribed, !s->read_only, s->sub_seq, s->claimed,
+            s->claim_seq };
     }
     int p = ble_stream_pick_primary(cand, MAX_CONNS);
 
@@ -853,8 +874,13 @@ static int gatt_control_access(uint16_t conn_handle, uint16_t attr_handle,
             return BLE_ATT_ERR_INSUFFICIENT_AUTHOR;
         }
         if (opcode == VC_CMD_BLE_READ_ONLY) {
+            // Only a new claim moves the primary: an app re-sending its claim after a resubscribe does not.
+            if (value == 0 && !slot->claimed) {
+                slot->claim_seq = ++s_claim_seq_counter;
+            }
             slot->read_only = value != 0;
             slot->claimed = value == 0;
+            request_conn_params(conn_handle, slot->claimed);
         } else {
             slot->compact = value != 0;
         }
@@ -1080,8 +1106,48 @@ bool ble_server_can_write(uint16_t conn)
     return slot && slot->encrypted && !slot->read_only;
 }
 
+// Per-device stream counters: packets sent, refusals because the device's pool was full (each one drops the rest
+// of that batch for the device) and failed notifies. A line a second for a device that lost something, and a summary
+// a minute for each device that got anything. Only the bridge task touches them.
+typedef struct { uint32_t sent, refused, failed; } stream_stats_t;
+static stream_stats_t s_stats[MAX_CONNS], s_stats_min[MAX_CONNS];
+static uint32_t       s_stats_s, s_stats_min_s;
+
+static void stream_stats_report(void)
+{
+    uint32_t t = now_s();
+    if (t == s_stats_s) {
+        return;
+    }
+    s_stats_s = t;
+    bool minute = t - s_stats_min_s >= 60;
+    for (int i = 0; i < MAX_CONNS; i++) {
+        stream_stats_t *sec = &s_stats[i], *min = &s_stats_min[i];
+        uint16_t h = s_conns[i].handle;
+        if (sec->refused || sec->failed) {
+            ESP_LOGW(TAG, "Stream handle=%d: %lu sent, %lu refused (pool full), %lu failed in the last second", h,
+                     (unsigned long)sec->sent, (unsigned long)sec->refused, (unsigned long)sec->failed);
+        }
+        min->sent += sec->sent;
+        min->refused += sec->refused;
+        min->failed += sec->failed;
+        *sec = (stream_stats_t){ 0 };
+        if (minute) {
+            if (min->sent || min->refused || min->failed) {
+                ESP_LOGI(TAG, "Stream handle=%d, last minute: %lu sent, %lu refused, %lu failed", h,
+                         (unsigned long)min->sent, (unsigned long)min->refused, (unsigned long)min->failed);
+            }
+            *min = (stream_stats_t){ 0 };
+        }
+    }
+    if (minute) {
+        s_stats_min_s = t;
+    }
+}
+
 esp_err_t ble_server_notify_to(const ble_receiver_t *r, const uint8_t *data, size_t len)
 {
+    stream_stats_report();
     // Pause CAN notifications during OTA to avoid BLE congestion
     if (ble_ota_is_in_progress()) {
         return ESP_ERR_INVALID_STATE;
@@ -1092,29 +1158,23 @@ esp_err_t ble_server_notify_to(const ble_receiver_t *r, const uint8_t *data, siz
 
     struct os_mbuf *om = os_mbuf_get_pkthdr(&s_stream_pool[r->slot], 0);
     if (!om) {
+        s_stats[r->slot].refused++;
         return ESP_ERR_NO_MEM;  // this device's earlier packets are still waiting
     }
     om->om_data += STREAM_LEADING;
     if (os_mbuf_append(om, data, len) != 0) {
         os_mbuf_free_chain(om);
+        s_stats[r->slot].refused++;
         return ESP_ERR_NO_MEM;
     }
     uint16_t conn = r->conn;
     int rc = ble_gatts_notify_custom(conn, s_chr_val_handle, om);
     if (rc != 0) {
-        // A congested link (a phone call) fails many in a row: one line a second, not one per packet, so the
-        // bridge task isn't held up writing the log.
-        static uint32_t failed, logged_s;
-        failed++;
-        uint32_t t = now_s();
-        if (t != logged_s) {
-            ESP_LOGW(TAG, "Notify failed (handle=%d): %d, %lu since the last report", conn, rc,
-                     (unsigned long)failed);
-            logged_s = t;
-            failed = 0;
-        }
+        // A congested link (a phone call) fails many in a row: counted, and reported once a second.
+        s_stats[r->slot].failed++;
         return ESP_FAIL;
     }
+    s_stats[r->slot].sent++;
     return ESP_OK;
 }
 

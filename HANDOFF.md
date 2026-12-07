@@ -65,6 +65,9 @@ Flashed ≈2026-12-07 02:04Z by the owner: the CI build of `36429f8` ("V,Dec  7 
   - `can2ble`, `can2usb`, `veh_ctrl`: core 0, priority 5.
   - `lanes`: unpinned, priority 1, 3 KB stack. Keep large work out of lanes.
 
+## Upstream PR #130: SPI at 16 MHz (open, 2026-12-07)
+Branch `can/spi-16mhz` (a4fd228, one commit on upstream main f3ed035, 2 lines in `main/board.h`). Car test on df37076: both buses 6+ min, 0 SPI errors, 0 overflows, TEC/REC 0; bus1 stall max 18 ms since boot (before the logged window, no overflow). `perf/spi-16mhz` is superseded; delete it once #130 merges. Upstream PRs can't be opened from a session that also has the fork attached (same repo name); the owner opens them from the compare link.
+
 ## CAN health line (2026-12-07)
 `mcp251xfd: busN health: spi errors S, overflows O, TEC T, REC R, stall max M ms` once a minute per bus (counters since boot; TEC/REC now; -1 = register read failed). Lets a plain CANLens log prove the 16 MHz SPI is clean before `perf/spi-16mhz` goes upstream. Not flashed or car-tested yet.
 

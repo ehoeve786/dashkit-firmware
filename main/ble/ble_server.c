@@ -497,9 +497,11 @@ static int gap_event_handler(struct ble_gap_event *event, void *arg)
                  desc.supervision_timeout * 10, h, st);
         conn_slot_t *slot = slot_by_handle(h);
         if (!slot || !slot->subscribed) break;
-        if (st == 0 && desc.conn_itvl <= BLE_FAST_ITVL_MAX) {
+        // Judge the interval in force, not the status: a non-zero status (e.g. 554 = 0x200 + 0x2A, the phone's own
+        // update collided with ours) still leaves a valid interval on the link.
+        if (desc.conn_itvl <= BLE_FAST_ITVL_MAX) {
             slot->itvl_tries = 0;
-        } else if (ble_conn_should_reask(desc.conn_itvl, st, slot->itvl_tries, now_s() - slot->itvl_ask_s)) {
+        } else if (ble_conn_should_reask(desc.conn_itvl, slot->itvl_tries, now_s() - slot->itvl_ask_s)) {
             ESP_LOGW(TAG, "Handle=%d settled outside 15-30 ms; asking again (%u)", h, (unsigned)slot->itvl_tries + 1);
             request_conn_params(h, true);
         } else {

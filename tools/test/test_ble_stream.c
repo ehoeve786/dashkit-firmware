@@ -177,13 +177,14 @@ static void slow_device_gets_the_latest_value_per_id(void)
 
 static void slow_links_are_asked_again_but_not_forever(void)
 {
-    CHECK(!ble_conn_should_reask(12, 0, 0, 100));            // 15 ms: fine
-    CHECK(!ble_conn_should_reask(9, 0, 0, 100));             // Android HIGH 11.25 ms: fine
-    CHECK(!ble_conn_should_reask(24, 0, 0, 100));            // 30 ms: fine
-    CHECK(ble_conn_should_reask(80, 0, 0, 100));             // 100 ms (LOW_POWER): ask again
-    CHECK(ble_conn_should_reask(12, 0x3B, 0, 100));          // failed update: ask again
-    CHECK(!ble_conn_should_reask(80, 0, 0, BLE_REASK_GAP_S - 1));
-    CHECK(!ble_conn_should_reask(80, 0, BLE_REASK_MAX_TRIES, 100));
+    CHECK(!ble_conn_should_reask(12, 0, 100));               // 15 ms: fine
+    CHECK(!ble_conn_should_reask(9, 0, 100));                // Android HIGH 11.25 ms: fine
+    CHECK(!ble_conn_should_reask(24, 0, 100));               // 30 ms: fine (also after a status-554 collision)
+    CHECK(!ble_conn_should_reask(25, 0, 4));                 // 31.25 ms but asked 4 s ago: wait
+    CHECK(ble_conn_should_reask(25, 0, 100));                // 31.25 ms: ask again
+    CHECK(ble_conn_should_reask(80, 0, 100));                // 100 ms (LOW_POWER): ask again
+    CHECK(!ble_conn_should_reask(80, 0, BLE_REASK_GAP_S - 1));
+    CHECK(!ble_conn_should_reask(80, BLE_REASK_MAX_TRIES, 100));
 }
 
 int main(void)

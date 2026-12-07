@@ -58,10 +58,10 @@ void ble_coalesce_remove(ble_coalesce_t *c, const bool packed[BLE_COALESCE_MAX])
 #define BLE_FAST_ITVL_MAX   24
 #define BLE_REASK_MAX_TRIES 5
 #define BLE_REASK_GAP_S     5
-// True if a subscribed device whose link settled at itvl (status = the update's status, 0 = ok) should be asked
-// for 15-30 ms again: it is slower than 30 ms or the update failed, it has had fewer than BLE_REASK_MAX_TRIES
-// asks since it was last fast, and the last ask was at least BLE_REASK_GAP_S ago (no ping-pong with the phone).
-bool ble_conn_should_reask(uint16_t itvl, int status, uint8_t tries, uint32_t since_last_ask_s);
+// True if a subscribed device whose link is now at itvl (the interval in force, whatever the update's status)
+// should be asked for 15-30 ms again: it is slower than 30 ms, it has had fewer than BLE_REASK_MAX_TRIES asks since
+// it was last fast, and the last ask was at least BLE_REASK_GAP_S ago (no ping-pong with the phone).
+bool ble_conn_should_reask(uint16_t itvl, uint8_t tries, uint32_t since_last_ask_s);
 
 // One connected device, as the primary choice sees it.
 typedef struct {

@@ -133,9 +133,9 @@ size_t ble_coalesce_pack(const ble_coalesce_t *c, bool packed[BLE_COALESCE_MAX],
     return n ? pos : 0;
 }
 
-bool ble_conn_should_reask(uint16_t itvl, int status, uint8_t tries, uint32_t since_last_ask_s)
+bool ble_conn_should_reask(uint16_t itvl, uint8_t tries, uint32_t since_last_ask_s)
 {
-    if (status == 0 && itvl <= BLE_FAST_ITVL_MAX) return false;   // fast (Android HIGH ~11-15 ms counts)
+    if (itvl <= BLE_FAST_ITVL_MAX) return false;   // fast (Android HIGH ~11-15 ms counts)
     return tries < BLE_REASK_MAX_TRIES && since_last_ask_s >= BLE_REASK_GAP_S;
 }
 

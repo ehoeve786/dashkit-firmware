@@ -466,6 +466,13 @@ static int gap_event_handler(struct ble_gap_event *event, void *arg)
         ESP_LOGI(TAG, "Connected (handle=%d, peer ..:%02X:%02X, peer_bonded=%d, enc=%d, sub=%d, bonds=%d, conns=%d/%d)",
                  slot->handle, p1, p0, slot->peer_was_bonded, slot->encrypted,
                  slot->subscribed, bond_count(), conn_count(), MAX_CONNS);
+        // A phone we hold a bond for: ask it to encrypt now, in parallel with its MTU exchange and discovery, instead
+        // of when its first CCCD write hits an encrypted attribute (one less round trip before the stream starts).
+        // A phone that lost its bond fails here as it would at that write (ENC_CHANGE drops the link).
+        if (slot->peer_was_bonded && !slot->encrypted) {
+            int src = ble_gap_security_initiate(ch);
+            if (src != 0 && src != BLE_HS_EALREADY) ESP_LOGW(TAG, "Security request (handle=%d): rc=%d", ch, src);
+        }
         ble_att_set_preferred_mtu(512);
         // Let the phone initiate MTU exchange so it can sequence discovery.
         // ble_gattc_exchange_mtu(slot->handle, NULL, NULL);

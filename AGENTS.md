@@ -68,7 +68,7 @@ Firmware component. `CMakeLists.txt` lists sources and, when `tools/.venv` exist
 
 `ble/`
 
-- `ble_server.c`, `ble_server.h` — NimBLE peripheral: advertising, bonding, CAN notifications. Several phones can be connected; one primary drives the car. Each device has its own 8-packet stream pool; drops are counted per device (`Stream handle=N … refused` lines). Each `0x4F` role write asks for a short connection interval (claimed, 15–30 ms) or a long one (read-only, 60–90 ms).
+- `ble_server.c`, `ble_server.h` — NimBLE peripheral: advertising, bonding, CAN notifications. Several phones can be connected; one primary drives the car. Each device has its own 3-packet stream pool (8 stalled another phone's GATT discovery: NimBLE's shared msys pool carries the ACL fragments and ATT responses, so do not deepen it without reserving ATT headroom); drops are counted per device (`Stream handle=N … refused` lines). Each `0x4F` role write asks for a short connection interval (claimed, 15–30 ms) or a long one (read-only, 60–90 ms).
 - `ble_stream.c`, `ble_stream.h` — pack CAN frames for those devices (original or compact) and pick the primary. Plain C, host-tested. A device that writes `0x4F 00` claims control; among claimed devices the one that claimed last is primary (`claim_seq`), so a resubscribe alone does not move it.
 - `ble_ota.c`, `ble_ota.h` — OTA GATT service (`CADA01xx`).
 - `ble_appchan.c`, `ble_appchan.h` — app-channel GATT (`CADA02xx`): Tesla status and pairing commands.

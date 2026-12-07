@@ -90,6 +90,20 @@ static const ble_uuid128_t s_tx_chr_uuid = BLE_UUID128_INIT(
     0xE0, 0xB1, 0x00, 0xCA, 0x01, 0x03, 0xDA, 0xCA
 );
 
+// Build id service: CADA0400-CA00-B1E0-B0D6-C000AA0100A1, last, so that no existing handle moves (a bonded iPhone
+// keeps its GATT cache). Characteristic CADA0401 (read, no encryption): the first 8 bytes of this image's ELF
+// SHA-256, different for every build. DashPilot keeps its GATT cache while this matches what it last read, and
+// clears it (full rediscovery) when it differs or is missing, instead of on every connect.
+static const ble_uuid128_t s_build_svc_uuid = BLE_UUID128_INIT(
+    0xA1, 0x00, 0x01, 0xAA, 0x00, 0xC0, 0xD6, 0xB0,
+    0xE0, 0xB1, 0x00, 0xCA, 0x00, 0x04, 0xDA, 0xCA
+);
+
+static const ble_uuid128_t s_build_chr_uuid = BLE_UUID128_INIT(
+    0xA1, 0x00, 0x01, 0xAA, 0x00, 0xC0, 0xD6, 0xB0,
+    0xE0, 0xB1, 0x00, 0xCA, 0x01, 0x04, 0xDA, 0xCA
+);
+
 // Up to MAX_CONNS devices may hold a connection so a stale link can't lock out
 // a working phone. Every encrypted, subscribed device gets the CAN ids it asked
 // for; only the "active" one (the writable device that subscribed last, see
@@ -867,6 +881,35 @@ static const struct ble_gatt_svc_def s_tx_svc_def[] = {
     { 0 },
 };
 
+static int gatt_build_access(uint16_t conn_handle, uint16_t attr_handle,
+                             struct ble_gatt_access_ctxt *ctxt, void *arg)
+{
+    (void)conn_handle;
+    (void)attr_handle;
+    (void)arg;
+    if (ctxt->op != BLE_GATT_ACCESS_OP_READ_CHR) {
+        return BLE_ATT_ERR_UNLIKELY;
+    }
+    const esp_app_desc_t *app = esp_app_get_description();
+    return os_mbuf_append(ctxt->om, app->app_elf_sha256, 8) == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
+}
+
+static const struct ble_gatt_svc_def s_build_svc_def[] = {
+    {
+        .type = BLE_GATT_SVC_TYPE_PRIMARY,
+        .uuid = &s_build_svc_uuid.u,
+        .characteristics = (struct ble_gatt_chr_def[]) {
+            {
+                .uuid = &s_build_chr_uuid.u,
+                .access_cb = gatt_build_access,
+                .flags = BLE_GATT_CHR_F_READ,
+            },
+            { 0 },
+        },
+    },
+    { 0 },
+};
+
 // Write callback for the vehicle control characteristic. Parses a high-level
 // [opcode][value] command and hands it to the vehicle control subsystem, which
 // encodes and transmits the matching Tesla CAN frame.
@@ -1007,7 +1050,7 @@ static const struct ble_gatt_svc_def s_can_svc_def[] = {
 };
 
 // Combined GATT services: CAN + OTA + app-channel + transmit + terminator
-static struct ble_gatt_svc_def s_gatt_svcs[5];
+static struct ble_gatt_svc_def s_gatt_svcs[6];
 
 // ---------------------------------------------------------------------------
 // NimBLE host sync callback
@@ -1108,7 +1151,8 @@ esp_err_t ble_server_init(void)
     s_gatt_svcs[1] = ota_svc[0];         // OTA service
     s_gatt_svcs[2] = appchan_svc[0];     // app-channel (Tesla state/commands)
     s_gatt_svcs[3] = s_tx_svc_def[0];    // transmit for the CanPilot app
-    memset(&s_gatt_svcs[4], 0, sizeof(s_gatt_svcs[4]));  // Terminator
+    s_gatt_svcs[4] = s_build_svc_def[0]; // build id (last: no existing handle moves)
+    memset(&s_gatt_svcs[5], 0, sizeof(s_gatt_svcs[5]));  // Terminator
 
     // Register GATT services
     ble_svc_gap_init();

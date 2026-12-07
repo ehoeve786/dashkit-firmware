@@ -21,6 +21,7 @@
 #include "usb_log.h"
 
 #include "esp_log.h"
+#include "esp_app_desc.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -50,6 +51,33 @@ static const char *TAG = "main";
 // Commit the running image after it has survived a stable boot window (OTA
 // rollback: PENDING_VERIFY -> VALID, so the next reboot does not roll back).
 #define MARK_VALID_DELAY_MS  10000
+
+static const char *ota_state_name(const esp_partition_t *p)
+{
+    esp_ota_img_states_t st;
+    if (!p || esp_ota_get_state_partition(p, &st) != ESP_OK) return "none";
+    switch (st) {
+    case ESP_OTA_IMG_NEW:            return "new";
+    case ESP_OTA_IMG_PENDING_VERIFY: return "pending";
+    case ESP_OTA_IMG_VALID:          return "valid";
+    case ESP_OTA_IMG_INVALID:        return "invalid";
+    case ESP_OTA_IMG_ABORTED:        return "aborted";
+    default:                         return "undefined";
+    }
+}
+
+// Which slot runs and in what state, and whether the bootloader went back from an update ("last_invalid"): the
+// bootloader's own messages and any panic go to the UART, so this line is what a host on USB sees of an update.
+static void log_boot_slots(void)
+{
+    const esp_partition_t *running = esp_ota_get_running_partition();
+    const esp_partition_t *boot = esp_ota_get_boot_partition();
+    const esp_partition_t *invalid = esp_ota_get_last_invalid_partition();
+    const esp_app_desc_t *app = esp_app_get_description();
+    ESP_LOGI(TAG, "boot: reset=%d running=%s state=%s boot=%s last_invalid=%s V=%s %s",
+             (int)esp_reset_reason(), running ? running->label : "?", ota_state_name(running),
+             boot ? boot->label : "?", invalid ? invalid->label : "none", app->date, app->time);
+}
 
 static void mark_app_valid_cb(void *arg)
 {
@@ -146,6 +174,7 @@ void app_main(void)
     usb_log_init();
     ESP_LOGI(TAG, "DashKit firmware starting... (reset reason=%d)",
              (int)esp_reset_reason());
+    log_boot_slots();
 
     ESP_ERROR_CHECK(led_init());
     led_set_color(LED_COLOR_BLUE);

@@ -330,12 +330,9 @@ static void conn_check_cb(void *arg)
         // DISCONNECT): free the slot or a full table keeps advertising off.
         if (ble_gap_conn_find(s->handle, NULL) != 0) {
             ESP_LOGW(TAG, "Reaped stale slot %d (handle=%d)", i, s->handle);
-            bool was_active = (s->handle == s_active_handle);
+            uint16_t handle = s->handle;
             slot_close(s);
-            if (was_active) {
-                // OTA is only ever driven by the active phone.
-                ble_ota_on_disconnect();
-            }
+            ble_ota_on_disconnect(handle);   // ends an update only if this phone started it
             update_active();
             if (ble_hs_synced()) {
                 start_advertising();
@@ -438,12 +435,9 @@ static int gap_event_handler(struct ble_gap_event *event, void *arg)
                  event->disconnect.conn.conn_handle, event->disconnect.reason);
         conn_slot_t *slot = slot_by_handle(event->disconnect.conn.conn_handle);
         if (slot) {
-            bool was_active = (slot->handle == s_active_handle);
+            uint16_t handle = slot->handle;
             slot_close(slot);
-            if (was_active) {
-                // OTA is only ever driven by the active phone.
-                ble_ota_on_disconnect();
-            }
+            ble_ota_on_disconnect(handle);   // ends an update only if this phone started it
             update_active();
             if (conn_count() == 0) {
                 can_diag_set_enabled(false);

@@ -2,7 +2,7 @@
 
 For the next agent or model picking this up with no history.
 
-Last updated: 2026-12-07 15:15Z. Times are UTC (YYYY-MM-DD HH:MMZ), taken from GitHub; "≈" marks times taken from session logs or relayed by the Dispatcher.
+Last updated: 2026-12-07 16:50Z. Times are UTC (YYYY-MM-DD HH:MMZ), taken from GitHub; "≈" marks times taken from session logs or relayed by the Dispatcher.
 
 Read `AGENTS.md` too: it describes the code layout. It was written on `wifi-stream`, the branch the DashKit ran until 2026-12-07.
 
@@ -86,6 +86,13 @@ Flashed ≈2026-12-07 02:04Z by the owner: the CI build of `36429f8` ("V,Dec  7 
 3. **Version identity:** (raised ≈2026-12-06 23:30Z) set `PROJECT_VER` to the short sha (CMake `git describe`) and append it to the V line.
 4. **Release job:** (raised ≈2026-12-06 23:30Z) publish `dashkit-firmware.bin` plus `.sha256` (tag or a rolling "daily" release) so dashkitd and CANLens can fetch a stable URL. Today only 14-day Actions artifacts exist, plus a stale `test-build` release from October.
 5. (raised ≈2026-12-07 02:22Z) Check whether the firmware sends or echoes `0x27D` (CP_dcChargeLimits). Recordings show one constant frame, identical on all 4 buses, for minutes. Find out what sends it.
+6. (raised ≈2026-12-07 16:39Z, low priority) **Back off the unpaired Tesla client log.** `tesla_ble_client.c` `client_task` logs `no enrolled Tesla key/link yet; waiting for pairing` every `NO_KEY_DELAY_S` (10 s) while no key is enrolled: expected behaviour, only noise (≈360 lines/h). Acceptance: logged once on entering the no-key state (and again only when that state changes), polling unchanged.
+7. (raised ≈2026-12-07 16:39Z) **Log the peer on a successful BLE connect.** `ble_server.c` `BLE_GAP_EVENT_CONNECT` logs only failures, so a serial log cannot tell which phone is `handle=2` vs `handle=3`. Acceptance: one INFO line per connect with the handle and the peer identity address (last 2 bytes are enough, keep the rest out of logs).
+
+Serial log reading, owner's paste ≈2026-12-07 16:39Z (DashKit uptime ≈14.5 h), checked against the code:
+- Two links (keepalive pings on handle 2 and 3) are two different phones (the owner's two-phone setup, TODO 2), not a double link from the DashPilot boot fix: Android multiplexes every GATT client of one app or phone over a single LE link, so the headless session and the app's own session cannot show up as two handles.
+- `Connection 3: read_only=0 claimed=1 compact=1` is printed on each `0x4F` (role) or `0x52` (compact) write. Logged twice with compact already 1 means the app re-sent its per-connection settings on the same link (it sends role, filter, compact after each CAN subscription); harmless and idempotent.
+- The 58-byte, 13-entry filter on handle 3 is DashPilot's **background** filter (`isBackgroundMessage`): bus0 DI_systemStatus 0x118, DI_speed 0x257, DI_locStatus/DI_state 0x286, DAS_status2 0x389, DAS_status 0x399, UI_status2 0x3DF; bus1 BMS_status 0x212, VCSEC_TPMSData 0x219, UI_rangeSOC 0x33A, BMS_energyStatus 0x352, DI_odometerStatus 0x3B6, COMMA_status 0x7F0; bus2 (party) 0x286 for the comma cruise stalk. So handle 3 is a phone in the background or the headless session, as expected.
 
 ## Build, test, flash
 

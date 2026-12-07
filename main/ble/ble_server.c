@@ -455,8 +455,16 @@ static int gap_event_handler(struct ble_gap_event *event, void *arg)
             }
             slot_open(slot, ch);
         }
-        ESP_LOGI(TAG, "Connected (handle=%d, peer_bonded=%d, enc=%d, sub=%d, bonds=%d, conns=%d/%d)",
-                 slot->handle, slot->peer_was_bonded, slot->encrypted,
+        // Peer tag: the last 2 bytes of its identity address (the full address stays out of the log). A bonded
+        // phone shows its stable identity here; a new one shows a random address until it pairs (see ENC_CHANGE).
+        struct ble_gap_conn_desc cd;
+        uint8_t p1 = 0, p0 = 0;
+        if (ble_gap_conn_find(ch, &cd) == 0) {
+            p1 = cd.peer_id_addr.val[1];
+            p0 = cd.peer_id_addr.val[0];
+        }
+        ESP_LOGI(TAG, "Connected (handle=%d, peer ..:%02X:%02X, peer_bonded=%d, enc=%d, sub=%d, bonds=%d, conns=%d/%d)",
+                 slot->handle, p1, p0, slot->peer_was_bonded, slot->encrypted,
                  slot->subscribed, bond_count(), conn_count(), MAX_CONNS);
         ble_att_set_preferred_mtu(512);
         // Let the phone initiate MTU exchange so it can sequence discovery.
@@ -564,8 +572,13 @@ static int gap_event_handler(struct ble_gap_event *event, void *arg)
 
     case BLE_GAP_EVENT_ENC_CHANGE: {
         uint16_t ch = event->enc_change.conn_handle;
-        ESP_LOGI(TAG, "Encryption change: status=%d (handle=%d)",
-                 event->enc_change.status, ch);
+        struct ble_gap_conn_desc ed;
+        if (ble_gap_conn_find(ch, &ed) == 0) {
+            ESP_LOGI(TAG, "Encryption change: status=%d (handle=%d, peer ..:%02X:%02X)",
+                     event->enc_change.status, ch, ed.peer_id_addr.val[1], ed.peer_id_addr.val[0]);
+        } else {
+            ESP_LOGI(TAG, "Encryption change: status=%d (handle=%d)", event->enc_change.status, ch);
+        }
         if (event->enc_change.status != 0) {
             // Encryption/pairing failed (e.g. a phone holding a stale bond we no
             // longer have, or a pairing we refused). Drop only this link — never

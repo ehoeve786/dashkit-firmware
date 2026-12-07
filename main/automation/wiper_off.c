@@ -62,6 +62,8 @@ static void load_enabled(void)
 // Both messages are also sent by the car, so each frame goes right after the
 // car's own frame (can_follow_due / can_msg_clear), and only while the car is
 // sending it.
+static volatile bool s_seq_running;
+
 static void wiper_off_seq_task(void *arg)
 {
     (void)arg;
@@ -103,6 +105,7 @@ static void wiper_off_seq_task(void *arg)
         vTaskDelay(pdMS_TO_TICKS(2));
     }
     ESP_LOGI(TAG, "sequence done: %d frames sent, %d of 2 scroll ticks", sent, ticks);
+    s_seq_running = false;
 
     vTaskDelete(NULL);
 }
@@ -148,9 +151,12 @@ static void wiper_off_on_frame(automation_t *self, const can_tagged_frame_t *fra
         double lss;
         bool adas_on = can_get(0, "DAS_status2", "DAS_lssState", &lss, false) == ESP_OK
                        && lss >= 2.0;
-        if (s_enabled && adas_on) {
+        if (s_enabled && adas_on && !s_seq_running) {
             ESP_LOGW(TAG, "DAS_wiperSpeed OFF->AUTO with ADAS on, triggering");
-            xTaskCreatePinnedToCore(wiper_off_seq_task, "wiper_off", 4096, NULL, 5, NULL, 0);
+            s_seq_running = true;
+            if (xTaskCreatePinnedToCore(wiper_off_seq_task, "wiper_off", 4096, NULL, 5, NULL, 0) != pdPASS) {
+                s_seq_running = false;
+            }
         } else {
             ESP_LOGI(TAG, "DAS_wiperSpeed OFF->AUTO, skipping (enabled=%d adas=%d)",
                      s_enabled, adas_on);

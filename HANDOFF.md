@@ -65,6 +65,9 @@ Flashed ≈2026-12-07 02:04Z by the owner: the CI build of `36429f8` ("V,Dec  7 
   - `can2ble`, `can2usb`, `veh_ctrl`: core 0, priority 5.
   - `lanes`: unpinned, priority 1, 3 KB stack. Keep large work out of lanes.
 
+## Upstream sync (2026-12-07)
+Fork `main` = upstream `main` f3ed035 (#128 send beside car, #129 readonly bucket). Every fork branch merged `main` (no rebase, no force-push). The fork already had #128 in an earlier form, so conflicts kept the fork's side (idle-injector sleep, `both` role, counters) plus #128's review fixes: `can_follow_due` never sends a message with no known period (test_dbc 12 checks every sent one has one), and wiper-off can't start a second sequence while one runs. `dbc_generated.*` regenerated unchanged; host tests pass on all 21 branches.
+
 ## Upstream-ready Bluetooth speedup (plan, 2026-12-07; awaiting owner OK, nothing created yet)
 
 Upstream: softwiredtech/dashpilot `main` (7a3bf23, 2026-12-03; this fork is 237 commits ahead, 0 behind) and softwiredtech/dashkit-firmware `main` (f3ed035, 2026-12-07; this fork is 115 ahead, 2 behind). The speedup files differ heavily from upstream (`DashKitBleManager.kt` +521/−102, `ble_server.c` +435/−56; `ble_stream.c`, `DashKitLinkService`, the background session and the GATT op queue don't exist upstream). So the branches are **re-implemented by hand on upstream main**, not cherry-picked, one squashed commit per topic.

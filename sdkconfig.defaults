@@ -21,6 +21,13 @@ CONFIG_BT_NIMBLE_ROLE_CENTRAL=y
 CONFIG_BT_NIMBLE_ROLE_OBSERVER=n
 CONFIG_BT_NIMBLE_ROLE_BROADCASTER=y
 CONFIG_BT_NIMBLE_ATT_PREFERRED_MTU=512
+# Shared msys pool for 2 streaming phones: a 512-byte notify is about 3 ACL fragments (251 B) from MSYS_2, so
+# 2 phones x STREAM_PKTS 5 x 3 = 30 blocks, plus STREAM_MSYS_RESERVE 12 kept for ATT / GAP (ble_server.c).
+# The boot log prints the msys count NimBLE ended up with.
+CONFIG_BT_NIMBLE_MSYS_1_BLOCK_COUNT=24
+CONFIG_BT_NIMBLE_MSYS_1_BLOCK_SIZE=128
+CONFIG_BT_NIMBLE_MSYS_2_BLOCK_COUNT=48
+CONFIG_BT_NIMBLE_MSYS_2_BLOCK_SIZE=320
 CONFIG_BT_NIMBLE_NVS_PERSIST=y
 # Bond slots: 8 (PR #58 review). Covers the maintainer's 4+ bonded devices
 # (phones + Mac) without evictions. ~213 B static RAM per bond

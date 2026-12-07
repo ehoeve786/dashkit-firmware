@@ -142,9 +142,13 @@ static void can_to_ble_task(void *arg)
             count++;
         }
 
-        // Each device that gets the stream, primary first, at its own MTU.
+        // Each device that gets the stream, at its own MTU. The first one rotates each batch, so no device always
+        // gets the shared buffers first.
         size_t n = ble_server_receivers(rx, CAN_FILTER_SLOTS);
-        for (size_t i = 0; i < n; i++) {
+        static size_t first;
+        first = n ? (first + 1) % n : 0;
+        for (size_t k = 0; k < n; k++) {
+            size_t i = (first + k) % n;
             size_t max = ble_server_payload(rx[i].conn);
             if (max > sizeof(ble_buf)) {
                 max = sizeof(ble_buf);

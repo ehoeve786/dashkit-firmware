@@ -67,6 +67,13 @@ Flashed ≈2026-12-07 02:04Z by the owner: the CI build of `36429f8` ("V,Dec  7 
 
 ## TODO (each needs the owner's go-ahead before code, merge or flash)
 
+0. **TOP PRIORITY (owner, ≈2026-12-07 17:20Z): two phones streaming lag-free, the Android in control.**
+   - R1 both phones stream at once with no lag; R2 the Android is the controlling device (also in the background / headless), the iPhone is the display and never takes control; R3 a second phone always connects (discovery, MTU, subscribe) while the other streams.
+   - Step 1, R3 hotfix: `fix/ble-stream-pool-3` (`2405d81`): `STREAM_PKTS` back to 3 after 0.3.2's stall (see 1b below).
+   - Step 2, `feat/two-phone-stream` (on top of step 1): `ble_server_notify_to` refuses a stream packet while `os_msys_num_free()` < `STREAM_MSYS_RESERVE` (12), so ATT/GAP always has buffers (the real R3 fix); `sdkconfig.defaults` sizes msys explicitly (MSYS_1 24 × 128 B, MSYS_2 48 × 320 B: 2 phones × `STREAM_PKTS` 5 × ≈3 ACL fragments = 30, plus the reserve); `STREAM_PKTS` 3 → 5; the first receiver rotates each batch (`main.c`, fair order); every subscriber asks for a 15–30 ms interval (both phones show live data; no longer tied to the claim); boot log `BLE GATT server initialized (msys N blocks, M free; …)` shows what NimBLE really got.
+   - R2 design: the Android always claims (dashpilot `fix/android-keep-claim` reverts the background yield); the iPhone is set to display only once by the owner (iPhone app: "DashKit controls the car" off → `0x4F 01`). The firmware keeps last-claim-wins (`claim_seq`). A firmware-stored owner (bond identity in NVS) was considered and left for later.
+   - Acceptance on the car (both apps open, then the Android in the background, 5 min): `Stream handle=N … refused` ≈0 for both handles; the Android handle `claimed=1`, the iPhone `read_only=1 claimed=0`; a second phone connects within 5 s while the first streams; no visible lag on either dash; M-line free heap still comfortable.
+
 1. **Verify an install through the comma with the new firmware.** The OTA fix itself was flashed ≈2026-12-07 02:04Z (running V Dec 7 01:35:00, owner); M lines every ~1 s with no FIFO or queue drops at ≈14:55Z.
    - Use dashkitd fixed as described above.
    - Check the boot G line (`boot: reset=… running=… state=pending … last_invalid=…`), the reset reason, and "app confirmed valid" about 10 s later.

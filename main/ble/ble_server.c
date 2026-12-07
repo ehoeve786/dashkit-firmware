@@ -135,10 +135,12 @@ static volatile uint8_t s_recv_idx;
 // pool it came from, once the packet has gone out, so a device whose link is behind (a phone in a call, an
 // iPhone's 30 ms connection interval) runs out of its own buffers and misses packets, instead of filling the
 // shared pool that the other device's packets and every ATT response need. Nobody waits for anybody.
-// Not more: 8 (5599e8a) stalled another phone's GATT discovery while one phone streamed. A 512-byte notify goes to
-// the controller in ACL fragments taken from NimBLE's shared msys pool, which also carries every ATT response, so
-// a deep per-device pool let one link take all of it (suspected, 2026-12-07; see HANDOFF).
-#define STREAM_PKTS     3                                         // packets per device in flight
+// A 512-byte notify goes to the controller as about 3 ACL fragments taken from NimBLE's shared msys pool, which
+// also carries every ATT response. 8 packets per device (5599e8a) let one streaming phone take all of it and
+// stalled the other phone's GATT discovery. Now the stream also leaves STREAM_MSYS_RESERVE msys blocks free (see
+// ble_server_notify_to), and sdkconfig.defaults sizes msys for 2 phones x STREAM_PKTS x 3 fragments plus that.
+#define STREAM_PKTS     5                                         // packets per device in flight
+#define STREAM_MSYS_RESERVE 12                                    // msys blocks the stream never takes (ATT, GAP)
 #define STREAM_LEADING  16                                        // room for the ATT, L2CAP and HCI headers
 #define STREAM_BLOCK    (sizeof(struct os_mbuf) + sizeof(struct os_mbuf_pkthdr) + STREAM_LEADING + 512)
 static os_membuf_t         s_stream_mem[MAX_CONNS][OS_MEMPOOL_SIZE(STREAM_PKTS, STREAM_BLOCK)];
@@ -293,10 +295,10 @@ static int conn_count(void)
     return n;
 }
 
-// Connection timing follows the role: a device that drives (the phone in use) asks for a short interval, one in
-// read-only mode (a phone in the background) for a long one, which leaves the radio to the other. Within Apple's
-// rules (min >= 15 ms, max >= min + 15 ms, timeout >= 3 x max). The phone may refuse; the CONN_UPDATE log shows
-// the result.
+// Asks a device for a short (15-30 ms) or long (60-90 ms) connection interval, within Apple's rules (min >= 15 ms,
+// max >= min + 15 ms, timeout >= 3 x max). Called with fast = true when a device subscribes to the stream: both
+// phones show live data. The phone may refuse or change it later (Android asks for low power in the background);
+// the CONN_UPDATE log shows what it granted.
 static void request_conn_params(uint16_t conn_handle, bool fast)
 {
     struct ble_gap_upd_params p = {
@@ -489,6 +491,8 @@ static int gap_event_handler(struct ble_gap_event *event, void *arg)
                 slot->subscribed = event->subscribe.cur_notify;
                 if (slot->subscribed) {
                     slot->sub_seq = ++s_sub_seq_counter;
+                    // Every device that takes the stream shows live data: ask each for a short interval.
+                    request_conn_params(event->subscribe.conn_handle, true);
                 }
                 ESP_LOGI(TAG, "Notifications %s (handle=%d)",
                          slot->subscribed ? "enabled" : "disabled",
@@ -883,7 +887,6 @@ static int gatt_control_access(uint16_t conn_handle, uint16_t attr_handle,
             }
             slot->read_only = value != 0;
             slot->claimed = value == 0;
-            request_conn_params(conn_handle, slot->claimed);
         } else {
             slot->compact = value != 0;
         }
@@ -1075,7 +1078,8 @@ esp_err_t ble_server_init(void)
     // Set device name
     ble_svc_gap_device_name_set(DEVICE_NAME);
 
-    ESP_LOGI(TAG, "BLE GATT server initialized");
+    ESP_LOGI(TAG, "BLE GATT server initialized (msys %d blocks, %d free; stream %d packets per device, %d kept free)",
+             os_msys_count(), os_msys_num_free(), STREAM_PKTS, STREAM_MSYS_RESERVE);
     return ESP_OK;
 }
 
@@ -1159,6 +1163,11 @@ esp_err_t ble_server_notify_to(const ble_receiver_t *r, const uint8_t *data, siz
         return ESP_ERR_INVALID_ARG;
     }
 
+    // Leave the shared msys pool enough for ATT responses: another phone's discovery must never starve.
+    if (os_msys_num_free() < STREAM_MSYS_RESERVE) {
+        s_stats[r->slot].refused++;
+        return ESP_ERR_NO_MEM;
+    }
     struct os_mbuf *om = os_mbuf_get_pkthdr(&s_stream_pool[r->slot], 0);
     if (!om) {
         s_stats[r->slot].refused++;

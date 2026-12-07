@@ -111,16 +111,7 @@ bool can_follow_due(const char *msg, can_follow_t *st)
     uint32_t period_us;
     int64_t now = esp_timer_get_time(), at = arrival_us(msg, &period_us);
     if (!period_us) {
-        // Unknown period: send only right after each new car frame.
-        bool fresh = at && at != st->car_us;
-        st->car_us = at;
-        if (fresh) {
-            if (!st->sent_us) {
-                ESP_LOGW("dbc", "%s has no period in dbc/used_messages.txt or the DBC", msg);
-            }
-            st->sent_us = now;
-        }
-        return fresh;
+        return false;   // unknown period: never sent (test_dbc checks every sent message has one)
     }
     bool car = at && now - at < 2 * (int64_t)period_us;
     bool due;

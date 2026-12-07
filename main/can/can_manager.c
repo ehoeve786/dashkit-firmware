@@ -158,18 +158,46 @@ static int usb_read(void *context, char *buf, int max)
     return r;
 }
 
+typedef struct {
+    unsigned long size;
+    const char *why;
+    TaskHandle_t waiter;
+} usb_update_job_t;
+
+// The update runs in its own task: checking the image (esp_ota_end) needs more stack than lanes' 3 KB, and lanes
+// would otherwise need that much for its whole life.
+#define USB_UPDATE_STACK 8192
+
+static void usb_update_task(void *arg)
+{
+    usb_update_job_t *job = arg;
+    job->why = firmware_update(job->size, NULL, 0, usb_read, NULL);
+    ESP_LOGI(TAG, "USB update: %u bytes of stack to spare", (unsigned)uxTaskGetStackHighWaterMark(NULL));
+    xTaskNotifyGive(job->waiter);
+    vTaskDelete(NULL);
+}
+
 /** "O,<size>" on USB, then the image in chunks (see usb_read): no key, a cable is in reach already. */
 static void usb_flash(const char *line, const char *first, int first_size)
 {
     char answer[64];
-    unsigned long size = 0;
+    usb_update_job_t job = { .size = 0, .why = "no size", .waiter = xTaskGetCurrentTaskHandle() };
     s_usb_taken = USB_CHUNK;   // the first read asks for the first chunk; bytes after the line are not the image
-    const char *why = sscanf(line, "O,%lu", &size) == 1 ? firmware_update(size, NULL, 0, usb_read, NULL) : "no size";
     (void)first; (void)first_size;
+    if (sscanf(line, "O,%lu", &job.size) == 1) {
+        if (xTaskCreate(usb_update_task, "usb_update", USB_UPDATE_STACK, &job, 2, NULL) == pdPASS) {
+            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        } else {
+            job.why = "no memory for the update";
+        }
+    }
+    const char *why = job.why;
     int n = snprintf(answer, sizeof(answer), why ? "O,error %s\n" : "O,ok\n", why);
-    usb_serial_jtag_write_bytes(answer, n, pdMS_TO_TICKS(500));
-    ESP_LOGI(TAG, "USB update: %s", why ? why : "done, restarting");
-    if (!why) { vTaskDelay(pdMS_TO_TICKS(500)); esp_restart(); }
+    // The answer must reach the host before the restart takes the port away: a longer wait for room in the
+    // driver's buffer, and a second for it to drain.
+    int sent = usb_serial_jtag_write_bytes(answer, n, pdMS_TO_TICKS(2000));
+    ESP_LOGI(TAG, "USB update: %s%s", why ? why : "done, restarting", sent < n ? " (answer not sent)" : "");
+    if (!why) { vTaskDelay(pdMS_TO_TICKS(1000)); esp_restart(); }
 }
 
 static void lanes_task(void *arg)

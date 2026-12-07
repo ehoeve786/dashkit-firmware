@@ -85,10 +85,10 @@ static void packets_follow_the_device_filter_and_mtu(void)
 static void primary_is_the_last_writable_subscriber(void)
 {
     ble_stream_cand_t c[4] = {
-        { true, true, 5, false },   // phone A
-        { true, false, 9, false },   // head-up display, read-only, subscribed last
-        { false, true, 12, false },  // connected, not subscribed
-        { true, true, 7, false },   // phone B
+        { true, true, 5, false, 0 },   // phone A
+        { true, false, 9, false, 0 },   // head-up display, read-only, subscribed last
+        { false, true, 12, false, 0 },  // connected, not subscribed
+        { true, true, 7, false, 0 },   // phone B
     };
     CHECK(ble_stream_pick_primary(c, 4) == 3);     // a read-only device never takes over
     c[3].writable = false;
@@ -104,10 +104,28 @@ static void primary_is_the_last_writable_subscriber(void)
     CHECK(ble_stream_pick_primary(c, 4) == -1);
 }
 
+static void claimed_primary_is_sticky(void)
+{
+    ble_stream_cand_t c[2] = {
+        { true, true, 3, true, 1 },   // iPhone: claimed first
+        { true, true, 4, true, 2 },   // Android: claimed later
+    };
+    CHECK(ble_stream_pick_primary(c, 2) == 1);     // the last claim wins
+    c[0].sub_seq = 9;
+    CHECK(ble_stream_pick_primary(c, 2) == 1);     // a resubscribe alone does not take over
+    c[1].writable = false; c[1].claimed = false;   // Android goes to the background: read-only
+    CHECK(ble_stream_pick_primary(c, 2) == 0);
+    c[1].sub_seq = 12;
+    CHECK(ble_stream_pick_primary(c, 2) == 0);     // its background resubscribe does not take over either
+    c[1].writable = true; c[1].claimed = true; c[1].claim_seq = 3;
+    CHECK(ble_stream_pick_primary(c, 2) == 1);     // back on screen, it claims again
+}
+
 int main(void)
 {
     packets_follow_the_device_filter_and_mtu();
     primary_is_the_last_writable_subscriber();
+    claimed_primary_is_sticky();
     if (failures) {
         printf("%d check(s) FAILED\n", failures);
         return 1;

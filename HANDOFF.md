@@ -66,6 +66,7 @@ Flashed ≈2026-12-07 02:04Z by the owner: the CI build of `36429f8` ("V,Dec  7 
   - `lanes`: unpinned, priority 1, 3 KB stack. Keep large work out of lanes.
 
 ## TODO (each needs the owner's go-ahead before code, merge or flash)
+0a. (2026-12-07, owner: "Can't it go faster?", app cold start after a force-stop: ≈3 s "Connecting to DashKit…") Branch `perf/encrypt-on-connect`: on CONNECT of a phone we hold a bond for, `ble_gap_security_initiate` asks it to encrypt at once, in parallel with its MTU exchange and discovery, instead of when the first CCCD write hits an encrypted attribute. A phone that lost its bond fails here as it would at that write. Pairs with DashPilot `perf/android-warm-handoff` (discovery pause 600 → 150 ms). Acceptance: in the serial log, `Encryption change: status=0` follows `Connected` within ≈100–300 ms for both phones, and no new pairing failures; time `Connected` → `Notifications enabled` before/after.
 
 0. **TOP PRIORITY (owner, ≈2026-12-07 17:20Z): two phones streaming lag-free, the Android in control.**
    - R1 both phones stream at once with no lag; R2 the Android is the controlling device (also in the background / headless), the iPhone is the display and never takes control; R3 a second phone always connects (discovery, MTU, subscribe) while the other streams.

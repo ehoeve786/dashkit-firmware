@@ -121,11 +121,79 @@ static void claimed_primary_is_sticky(void)
     CHECK(ble_stream_pick_primary(c, 2) == 1);     // back on screen, it claims again
 }
 
+static void slow_device_gets_the_latest_value_per_id(void)
+{
+    static ble_coalesce_t c;
+    memset(&c, 0, sizeof(c));
+    bool packed[BLE_COALESCE_MAX];
+    uint8_t buf[64];
+
+    can_tagged_frame_t a1 = frame(1, 0x100, 8), b = frame(1, 0x200, 8), a2 = frame(1, 0x100, 8), d = frame(0x11, 0x1DA50001, 8);
+    a1.frame.data[0] = 1;
+    a2.frame.data[0] = 2;
+    CHECK(ble_coalesce_put(&c, &a1) && ble_coalesce_put(&c, &b) && ble_coalesce_put(&c, &a2));
+    CHECK(c.n == 2 && c.merged == 1);                 // the newer 0x100 replaced the waiting one, in place
+
+    CHECK(ble_coalesce_put(&c, &d));                  // a diagnostic record: original format only
+    size_t len = ble_coalesce_pack(&c, packed, buf, sizeof(buf), true);
+    CHECK(buf[0] == BLE_COMPACT_MARK && len == 1 + 2 * 11);
+    CHECK(packed[0] && packed[1] && !packed[2]);
+    CHECK(buf[1] == 0x00 && buf[2] == (0x01 | 1 << 3) && buf[4] == 2);   // 0x100 on bus 1, newest data
+    ble_coalesce_remove(&c, packed);
+    CHECK(c.n == 1 && c.e[0].id == 0x1DA50001);
+
+    len = ble_coalesce_pack(&c, packed, buf, sizeof(buf), true);    // only the record is left: original format
+    CHECK(buf[0] == 1 && len == 1 + 18 && buf[5] == 0x11 && packed[0]);
+    ble_coalesce_remove(&c, packed);
+    CHECK(c.n == 0 && ble_coalesce_pack(&c, packed, buf, sizeof(buf), true) == 0);
+
+    // Not removed when the packet was not sent: still waiting, and merged into.
+    CHECK(ble_coalesce_put(&c, &a1));
+    len = ble_coalesce_pack(&c, packed, buf, sizeof(buf), false);
+    CHECK(len == 1 + 18 && c.n == 1);
+    CHECK(ble_coalesce_put(&c, &a2) && c.n == 1 && c.e[0].data[0] == 2);
+
+    // A packet holds what fits; the rest waits for the next one.
+    memset(&c, 0, sizeof(c));
+    for (uint32_t id = 0x300; id < 0x308; id++) {
+        can_tagged_frame_t f = frame(0, id, 8);
+        CHECK(ble_coalesce_put(&c, &f));
+    }
+    len = ble_coalesce_pack(&c, packed, buf, 1 + 3 * 11, true);
+    CHECK(len == 1 + 3 * 11);
+    ble_coalesce_remove(&c, packed);
+    CHECK(c.n == 5 && c.e[0].id == 0x303);
+
+    // Full: a new id is counted and dropped, a waiting id still merges.
+    memset(&c, 0, sizeof(c));
+    for (uint32_t id = 0; id < BLE_COALESCE_MAX; id++) {
+        can_tagged_frame_t f = frame(0, id, 8);
+        CHECK(ble_coalesce_put(&c, &f));
+    }
+    can_tagged_frame_t extra = frame(0, 0x7FF, 8), again = frame(0, 5, 8);
+    CHECK(!ble_coalesce_put(&c, &extra) && c.overflow == 1);
+    CHECK(ble_coalesce_put(&c, &again) && c.n == BLE_COALESCE_MAX);
+}
+
+static void slow_links_are_asked_again_but_not_forever(void)
+{
+    CHECK(!ble_conn_should_reask(12, 0, 100));               // 15 ms: fine
+    CHECK(!ble_conn_should_reask(9, 0, 100));                // Android HIGH 11.25 ms: fine
+    CHECK(!ble_conn_should_reask(24, 0, 100));               // 30 ms: fine (also after a status-554 collision)
+    CHECK(!ble_conn_should_reask(25, 0, 4));                 // 31.25 ms but asked 4 s ago: wait
+    CHECK(ble_conn_should_reask(25, 0, 100));                // 31.25 ms: ask again
+    CHECK(ble_conn_should_reask(80, 0, 100));                // 100 ms (LOW_POWER): ask again
+    CHECK(!ble_conn_should_reask(80, 0, BLE_REASK_GAP_S - 1));
+    CHECK(!ble_conn_should_reask(80, BLE_REASK_MAX_TRIES, 100));
+}
+
 int main(void)
 {
+    slow_links_are_asked_again_but_not_forever();
     packets_follow_the_device_filter_and_mtu();
     primary_is_the_last_writable_subscriber();
     claimed_primary_is_sticky();
+    slow_device_gets_the_latest_value_per_id();
     if (failures) {
         printf("%d check(s) FAILED\n", failures);
         return 1;

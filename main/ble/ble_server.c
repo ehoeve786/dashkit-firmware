@@ -119,6 +119,8 @@ typedef struct {
     bool     claimed;          // asked to drive the vehicle (0x4F 00); reset on reconnect
     bool     compact;          // asked for compact CAN packets (0x52 01); reset on reconnect
     uint32_t claim_seq;        // order of its last claim (unclaimed -> claimed), 0 = never; picks the primary
+    uint32_t itvl_ask_s;       // when we last asked for 15-30 ms (now_s)
+    uint8_t  itvl_tries;       // asks since the link was last <= 30 ms (ble_conn_should_reask)
 } conn_slot_t;
 
 static conn_slot_t s_conns[MAX_CONNS];
@@ -135,10 +137,13 @@ static volatile uint8_t s_recv_idx;
 // pool it came from, once the packet has gone out, so a device whose link is behind (a phone in a call, an
 // iPhone's 30 ms connection interval) runs out of its own buffers and misses packets, instead of filling the
 // shared pool that the other device's packets and every ATT response need. Nobody waits for anybody.
-// Not more: 8 (5599e8a) stalled another phone's GATT discovery while one phone streamed. A 512-byte notify goes to
-// the controller in ACL fragments taken from NimBLE's shared msys pool, which also carries every ATT response, so
-// a deep per-device pool let one link take all of it (suspected, 2026-12-07; see HANDOFF).
-#define STREAM_PKTS     3                                         // packets per device in flight
+// A 512-byte notify goes to the controller as about 3 ACL fragments taken from NimBLE's shared msys pool, which
+// also carries every ATT response. 8 packets per device (5599e8a) let one streaming phone take all of it and
+// stalled the other phone's GATT discovery. Now the stream also leaves STREAM_MSYS_RESERVE msys blocks free (see
+// ble_server_notify_to), and sdkconfig.defaults sizes msys for 2 phones x STREAM_PKTS x 3 fragments plus that.
+#define STREAM_PKTS     5                                         // packets per device in flight
+#define STREAM_MSYS_RESERVE 12                                    // msys blocks a backed-up device leaves free (ATT, GAP)
+#define STREAM_MSYS_MIN     4                                     // ... and a device with nothing in flight
 #define STREAM_LEADING  16                                        // room for the ATT, L2CAP and HCI headers
 #define STREAM_BLOCK    (sizeof(struct os_mbuf) + sizeof(struct os_mbuf_pkthdr) + STREAM_LEADING + 512)
 static os_membuf_t         s_stream_mem[MAX_CONNS][OS_MEMPOOL_SIZE(STREAM_PKTS, STREAM_BLOCK)];
@@ -268,6 +273,8 @@ static void slot_open(conn_slot_t *slot, uint16_t handle)
     slot->claimed = false;
     slot->compact = false;
     slot->claim_seq = 0;
+    slot->itvl_ask_s = 0;
+    slot->itvl_tries = 0;
     can_filter_open((uint8_t)(slot - s_conns));
 }
 
@@ -293,10 +300,10 @@ static int conn_count(void)
     return n;
 }
 
-// Connection timing follows the role: a device that drives (the phone in use) asks for a short interval, one in
-// read-only mode (a phone in the background) for a long one, which leaves the radio to the other. Within Apple's
-// rules (min >= 15 ms, max >= min + 15 ms, timeout >= 3 x max). The phone may refuse; the CONN_UPDATE log shows
-// the result.
+// Asks a device for a short (15-30 ms) or long (60-90 ms) connection interval, within Apple's rules (min >= 15 ms,
+// max >= min + 15 ms, timeout >= 3 x max). Called with fast = true when a device subscribes to the stream: both
+// phones show live data. The phone may refuse or change it later; CONN_UPDATE logs what it granted and asks again
+// (ble_conn_should_reask) while a streaming device sits above 30 ms.
 static void request_conn_params(uint16_t conn_handle, bool fast)
 {
     struct ble_gap_upd_params p = {
@@ -305,6 +312,11 @@ static void request_conn_params(uint16_t conn_handle, bool fast)
         .latency = 0,
         .supervision_timeout = 400,             // 10 ms units: 4 s
     };
+    conn_slot_t *slot = slot_by_handle(conn_handle);
+    if (slot && fast) {
+        slot->itvl_ask_s = now_s();
+        slot->itvl_tries++;
+    }
     int rc = ble_gap_update_params(conn_handle, &p);
     ESP_LOGI(TAG, "Connection %d: asked for a %s interval (%u-%u ms): rc=%d", conn_handle, fast ? "short" : "long",
              (unsigned)(p.itvl_min * 5 / 4), (unsigned)(p.itvl_max * 5 / 4), rc);
@@ -477,8 +489,24 @@ static int gap_event_handler(struct ble_gap_event *event, void *arg)
 
     case BLE_GAP_EVENT_CONN_UPDATE: {
         struct ble_gap_conn_desc desc;
-        if (ble_gap_conn_find(event->conn_update.conn_handle, &desc) == 0)
-            ESP_LOGI(TAG, "Interval %d ms (handle=%d, status=%d)", desc.conn_itvl * 5 / 4, event->conn_update.conn_handle, event->conn_update.status);
+        uint16_t h = event->conn_update.conn_handle;
+        if (ble_gap_conn_find(h, &desc) != 0) break;
+        int st = event->conn_update.status;
+        ESP_LOGI(TAG, "Interval %d.%02d ms, latency %d, timeout %d ms (handle=%d, status=%d)",
+                 desc.conn_itvl * 125 / 100, desc.conn_itvl * 125 % 100, desc.conn_latency,
+                 desc.supervision_timeout * 10, h, st);
+        conn_slot_t *slot = slot_by_handle(h);
+        if (!slot || !slot->subscribed) break;
+        // Judge the interval in force, not the status: a non-zero status (e.g. 554 = 0x200 + 0x2A, the phone's own
+        // update collided with ours) still leaves a valid interval on the link.
+        if (desc.conn_itvl <= BLE_FAST_ITVL_MAX) {
+            slot->itvl_tries = 0;
+        } else if (ble_conn_should_reask(desc.conn_itvl, slot->itvl_tries, now_s() - slot->itvl_ask_s)) {
+            ESP_LOGW(TAG, "Handle=%d settled outside 15-30 ms; asking again (%u)", h, (unsigned)slot->itvl_tries + 1);
+            request_conn_params(h, true);
+        } else {
+            ESP_LOGW(TAG, "Handle=%d stays outside 15-30 ms (asked %u times)", h, (unsigned)slot->itvl_tries);
+        }
         break;
     }
 
@@ -489,6 +517,9 @@ static int gap_event_handler(struct ble_gap_event *event, void *arg)
                 slot->subscribed = event->subscribe.cur_notify;
                 if (slot->subscribed) {
                     slot->sub_seq = ++s_sub_seq_counter;
+                    slot->itvl_tries = 0;
+                    // Every device that takes the stream shows live data: ask each for a short interval.
+                    request_conn_params(event->subscribe.conn_handle, true);
                 }
                 ESP_LOGI(TAG, "Notifications %s (handle=%d)",
                          slot->subscribed ? "enabled" : "disabled",
@@ -883,7 +914,6 @@ static int gatt_control_access(uint16_t conn_handle, uint16_t attr_handle,
             }
             slot->read_only = value != 0;
             slot->claimed = value == 0;
-            request_conn_params(conn_handle, slot->claimed);
         } else {
             slot->compact = value != 0;
         }
@@ -1075,7 +1105,8 @@ esp_err_t ble_server_init(void)
     // Set device name
     ble_svc_gap_device_name_set(DEVICE_NAME);
 
-    ESP_LOGI(TAG, "BLE GATT server initialized");
+    ESP_LOGI(TAG, "BLE GATT server initialized (msys %d blocks, %d free; stream %d packets per device, %d kept free)",
+             os_msys_count(), os_msys_num_free(), STREAM_PKTS, STREAM_MSYS_RESERVE);
     return ESP_OK;
 }
 
@@ -1109,9 +1140,10 @@ bool ble_server_can_write(uint16_t conn)
     return slot && slot->encrypted && !slot->read_only;
 }
 
-// Per-device stream counters: packets sent, refusals because the device's pool was full (each one drops the rest
-// of that batch for the device) and failed notifies. A line a second for a device that lost something, and a summary
-// a minute for each device that got anything. Only the bridge task touches them.
+// Per-device stream counters: packets sent, packets held back because the device's pool was full or msys was low
+// (nothing is lost: main.c keeps the newest value per id until there is room) and failed notifies. A line a second
+// for a device whose sends failed, and a summary a minute for each device that got anything, with its connection
+// interval, what was merged or lost in its queue, and msys. Only the bridge task touches them.
 typedef struct { uint32_t sent, refused, failed; } stream_stats_t;
 static stream_stats_t s_stats[MAX_CONNS], s_stats_min[MAX_CONNS];
 static uint32_t       s_stats_s, s_stats_min_s;
@@ -1127,8 +1159,8 @@ static void stream_stats_report(void)
     for (int i = 0; i < MAX_CONNS; i++) {
         stream_stats_t *sec = &s_stats[i], *min = &s_stats_min[i];
         uint16_t h = s_conns[i].handle;
-        if (sec->refused || sec->failed) {
-            ESP_LOGW(TAG, "Stream handle=%d: %lu sent, %lu refused (pool full), %lu failed in the last second", h,
+        if (sec->failed) {
+            ESP_LOGW(TAG, "Stream handle=%d: %lu sent, %lu held back, %lu failed in the last second", h,
                      (unsigned long)sec->sent, (unsigned long)sec->refused, (unsigned long)sec->failed);
         }
         min->sent += sec->sent;
@@ -1136,9 +1168,25 @@ static void stream_stats_report(void)
         min->failed += sec->failed;
         *sec = (stream_stats_t){ 0 };
         if (minute) {
+            uint32_t merged, overflow;
+            stream_queue_stats((uint8_t)i, &merged, &overflow);
             if (min->sent || min->refused || min->failed) {
-                ESP_LOGI(TAG, "Stream handle=%d, last minute: %lu sent, %lu refused, %lu failed", h,
-                         (unsigned long)min->sent, (unsigned long)min->refused, (unsigned long)min->failed);
+                struct ble_gap_conn_desc desc;
+                unsigned itvl = 0, lat = 0;
+                if (h != BLE_HS_CONN_HANDLE_NONE && ble_gap_conn_find(h, &desc) == 0) {
+                    itvl = desc.conn_itvl * 5 / 4;
+                    lat = desc.conn_latency;
+                    // Still slow after the CONN_UPDATE re-asks ran out: one more ask a minute, no faster.
+                    if (s_conns[i].subscribed && desc.conn_itvl > BLE_FAST_ITVL_MAX
+                        && t - s_conns[i].itvl_ask_s >= BLE_REASK_GAP_S) {
+                        s_conns[i].itvl_tries = 0;
+                        request_conn_params(h, true);
+                    }
+                }
+                ESP_LOGI(TAG, "Stream handle=%d, last minute: %lu sent, %lu held back, %lu failed, %lu merged, "
+                         "%lu lost; interval %u ms, latency %u; msys %d/%d free", h, (unsigned long)min->sent,
+                         (unsigned long)min->refused, (unsigned long)min->failed, (unsigned long)merged,
+                         (unsigned long)overflow, itvl, lat, os_msys_num_free(), os_msys_count());
             }
             *min = (stream_stats_t){ 0 };
         }
@@ -1159,6 +1207,14 @@ esp_err_t ble_server_notify_to(const ble_receiver_t *r, const uint8_t *data, siz
         return ESP_ERR_INVALID_ARG;
     }
 
+    // Leave the shared msys pool enough for ATT responses: another phone's discovery must never starve. A device
+    // with packets already in flight (a link that is behind) stops at the reserve; one with none may still send
+    // while a few blocks are left, so a backed-up phone cannot hold up the other one.
+    int in_flight = STREAM_PKTS - s_stream_mp[r->slot].mp_num_free;
+    if (os_msys_num_free() < (in_flight > 0 ? STREAM_MSYS_RESERVE : STREAM_MSYS_MIN)) {
+        s_stats[r->slot].refused++;
+        return ESP_ERR_NO_MEM;
+    }
     struct os_mbuf *om = os_mbuf_get_pkthdr(&s_stream_pool[r->slot], 0);
     if (!om) {
         s_stats[r->slot].refused++;

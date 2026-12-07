@@ -101,6 +101,7 @@ Serial log reading, owner's paste ≈2026-12-07 16:39Z (DashKit uptime ≈14.5 h
 ## Build, test, flash
 
 - **CI:** `.github/workflows/build.yml` runs on pull requests (and on `main` pushes and `workflow_dispatch`), not on pushes to daily. To build a branch, open a PR or run `gh api -X POST repos/ehoeve786/dashkit-firmware/actions/workflows/build.yml/dispatches -f ref=<branch>`. The artifact is `build/dashkit-firmware.bin`, the app-only image that OTA wants.
+- **Firmware file:** **Always send the owner the `.bin` file itself** after every green firmware build (owner's standing instruction, 2026-12-07): download the CI artifact `dashkit-firmware-<sha>` (`gh api repos/ehoeve786/dashkit-firmware/actions/artifacts/<id>/zip`), unzip, and send `dashkit-firmware.bin` renamed `dashkit-firmware-<shortsha>.bin` with its sha256, plus the run and artifact links. Never flash without the owner's word. The artifact zip is served from an Azure host (`productionresultsNN.blob.core.windows.net`); if the proxy blocks it, name the host so the owner can allow it.
 - **Local build:** needs the ESP-IDF submodule (`git submodule update --init --recursive`, then `./esp-idf/install.sh esp32s3`, then `. ./esp-idf/export.sh`), then `idf.py build`. Cloud sessions have no toolchain, so rely on CI there.
 - **Host tests:** see the `test` job in build.yml (Tesla crypto, mbedTLS 3.6.2).
 - **Flash:**

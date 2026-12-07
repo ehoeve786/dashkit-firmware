@@ -102,21 +102,43 @@ static bool want_frame(const can_tagged_frame_t *f, void *ctx)
     return can_filter_wants(r->slot, f->bus_id, f->frame.id);
 }
 
-// Sends the frames of the batch this device wants, in packets that fit its MTU (NimBLE would truncate a longer
-// notification). A device whose earlier packets are still waiting misses the rest of this batch; the others are
-// not held up by it.
+// What each device still has to get: the latest frame per id it wants (ble_coalesce_t), per stream slot.
+typedef struct {
+    uint16_t       conn;   // the connection the waiting frames are for; another one in the slot starts empty
+    ble_coalesce_t c;
+} stream_queue_t;
+static stream_queue_t s_queue[CAN_FILTER_SLOTS];
+
+// Merges the frames of the batch this device wants into its queue, then sends what waits, in packets that fit
+// its MTU (NimBLE would truncate a longer notification), for as long as the device has room. A device whose link
+// is behind keeps the newest value of each id until it has room, and costs the other devices nothing.
 static void send_to(const ble_receiver_t *r, const can_tagged_frame_t *batch, int count, uint8_t *buf, size_t max)
 {
-    // A device that asked for compact packets gets them, then whatever doesn't fit the format in the original.
-    for (int pass = 0; pass < (r->compact ? 2 : 1); pass++) {
-        for (int from = 0; from < count; ) {
-            int before = from;
-            size_t len = ble_stream_build(batch, count, &from, buf, max, r->compact && pass == 0, pass == 1,
-                                          want_frame, (void *)r);
-            if (from == before) break;  // a frame larger than the MTU: drop the rest
-            if (len && ble_server_notify_to(r, buf, len) != ESP_OK) return;
-        }
+    if (r->slot >= CAN_FILTER_SLOTS) return;
+    stream_queue_t *q = &s_queue[r->slot];
+    if (q->conn != r->conn) {
+        q->conn = r->conn;
+        q->c.n = 0;
     }
+    for (int i = 0; i < count; i++) {
+        if (want_frame(&batch[i], (void *)r)) ble_coalesce_put(&q->c, &batch[i]);
+    }
+    static bool packed[BLE_COALESCE_MAX];
+    for (;;) {
+        size_t len = ble_coalesce_pack(&q->c, packed, buf, max, r->compact);
+        if (!len || ble_server_notify_to(r, buf, len) != ESP_OK) return;  // not sent: it stays and is merged into
+        ble_coalesce_remove(&q->c, packed);
+    }
+}
+
+// Frames merged and lost (table full) per slot since the last call, for the minute summary.
+void stream_queue_stats(uint8_t slot, uint32_t *merged, uint32_t *overflow)
+{
+    *merged = *overflow = 0;
+    if (slot >= CAN_FILTER_SLOTS) return;
+    *merged = s_queue[slot].c.merged;
+    *overflow = s_queue[slot].c.overflow;
+    s_queue[slot].c.merged = s_queue[slot].c.overflow = 0;
 }
 
 // Task that bridges CAN frames to BLE notifications

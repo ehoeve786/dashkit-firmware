@@ -22,6 +22,38 @@ typedef bool (*ble_stream_want_fn)(const can_tagged_frame_t *f, void *ctx);
 size_t ble_stream_build(const can_tagged_frame_t *frames, int count, int *from, uint8_t *buf, size_t buf_size,
                         bool compact, bool rest, ble_stream_want_fn want, void *ctx);
 
+// Latest value per CAN id, kept per device while its link is behind (TODO 1c). Instead of refusing the rest of a
+// batch when a device's packets are still waiting, its frames are merged here (a newer frame of the same bus and
+// id replaces the waiting one) and sent when the device has room. A slow link gets fewer, fuller packets with the
+// newest values; nothing of a fast link changes. Under backpressure the slow device skips intermediate frames of
+// an id (and pages of a multiplexed id).
+#define BLE_COALESCE_MAX 80   // ids waiting per device; above a full DashPilot filter (about 45)
+
+typedef struct {
+    uint32_t id;
+    uint32_t timestamp_us;
+    uint8_t  bus_id;
+    uint8_t  len;             // classic CAN, at most 8
+    bool     extended;
+    uint8_t  data[8];
+} ble_latest_t;
+
+typedef struct {
+    ble_latest_t e[BLE_COALESCE_MAX];
+    uint16_t     n;
+    uint32_t     merged;      // frames replaced by a newer one of the same id
+    uint32_t     overflow;    // frames lost because the table was full
+} ble_coalesce_t;
+
+// Adds a frame, replacing a waiting one of the same bus and id. False (counted) if the table is full.
+bool ble_coalesce_put(ble_coalesce_t *c, const can_tagged_frame_t *f);
+// Packs waiting frames, oldest first, into one packet and marks them in packed[]. A compact device gets a compact
+// packet while any waiting frame fits that format, then the others in the original format. 0 if nothing waits.
+size_t ble_coalesce_pack(const ble_coalesce_t *c, bool packed[BLE_COALESCE_MAX], uint8_t *buf, size_t buf_size,
+                         bool compact);
+// Removes the frames marked packed (after the packet was sent), keeping the order of the rest.
+void ble_coalesce_remove(ble_coalesce_t *c, const bool packed[BLE_COALESCE_MAX]);
+
 // One connected device, as the primary choice sees it.
 typedef struct {
     bool     receiver;   // encrypted and subscribed to the CAN stream

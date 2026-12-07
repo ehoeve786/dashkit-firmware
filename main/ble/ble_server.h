@@ -30,6 +30,10 @@ size_t ble_server_receivers(ble_receiver_t *out, size_t max);
 // ESP_ERR_INVALID_STATE during an OTA update.
 esp_err_t ble_server_notify_to(const ble_receiver_t *r, const uint8_t *data, size_t len);
 
+// Frames merged and lost in a stream slot's queue since the last call (main.c owns the queues). For the minute
+// summary.
+void stream_queue_stats(uint8_t slot, uint32_t *merged, uint32_t *overflow);
+
 // Largest notification this connection carries in one piece (ATT_MTU - 3); 0 if it is gone.
 size_t ble_server_payload(uint16_t conn);
 

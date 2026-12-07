@@ -140,7 +140,8 @@ static volatile uint8_t s_recv_idx;
 // stalled the other phone's GATT discovery. Now the stream also leaves STREAM_MSYS_RESERVE msys blocks free (see
 // ble_server_notify_to), and sdkconfig.defaults sizes msys for 2 phones x STREAM_PKTS x 3 fragments plus that.
 #define STREAM_PKTS     5                                         // packets per device in flight
-#define STREAM_MSYS_RESERVE 12                                    // msys blocks the stream never takes (ATT, GAP)
+#define STREAM_MSYS_RESERVE 12                                    // msys blocks a backed-up device leaves free (ATT, GAP)
+#define STREAM_MSYS_MIN     4                                     // ... and a device with nothing in flight
 #define STREAM_LEADING  16                                        // room for the ATT, L2CAP and HCI headers
 #define STREAM_BLOCK    (sizeof(struct os_mbuf) + sizeof(struct os_mbuf_pkthdr) + STREAM_LEADING + 512)
 static os_membuf_t         s_stream_mem[MAX_CONNS][OS_MEMPOOL_SIZE(STREAM_PKTS, STREAM_BLOCK)];
@@ -1113,9 +1114,10 @@ bool ble_server_can_write(uint16_t conn)
     return slot && slot->encrypted && !slot->read_only;
 }
 
-// Per-device stream counters: packets sent, refusals because the device's pool was full (each one drops the rest
-// of that batch for the device) and failed notifies. A line a second for a device that lost something, and a summary
-// a minute for each device that got anything. Only the bridge task touches them.
+// Per-device stream counters: packets sent, packets held back because the device's pool was full or msys was low
+// (nothing is lost: main.c keeps the newest value per id until there is room) and failed notifies. A line a second
+// for a device whose sends failed, and a summary a minute for each device that got anything, with its connection
+// interval, what was merged or lost in its queue, and msys. Only the bridge task touches them.
 typedef struct { uint32_t sent, refused, failed; } stream_stats_t;
 static stream_stats_t s_stats[MAX_CONNS], s_stats_min[MAX_CONNS];
 static uint32_t       s_stats_s, s_stats_min_s;
@@ -1131,8 +1133,8 @@ static void stream_stats_report(void)
     for (int i = 0; i < MAX_CONNS; i++) {
         stream_stats_t *sec = &s_stats[i], *min = &s_stats_min[i];
         uint16_t h = s_conns[i].handle;
-        if (sec->refused || sec->failed) {
-            ESP_LOGW(TAG, "Stream handle=%d: %lu sent, %lu refused (pool full), %lu failed in the last second", h,
+        if (sec->failed) {
+            ESP_LOGW(TAG, "Stream handle=%d: %lu sent, %lu held back, %lu failed in the last second", h,
                      (unsigned long)sec->sent, (unsigned long)sec->refused, (unsigned long)sec->failed);
         }
         min->sent += sec->sent;
@@ -1140,9 +1142,19 @@ static void stream_stats_report(void)
         min->failed += sec->failed;
         *sec = (stream_stats_t){ 0 };
         if (minute) {
+            uint32_t merged, overflow;
+            stream_queue_stats((uint8_t)i, &merged, &overflow);
             if (min->sent || min->refused || min->failed) {
-                ESP_LOGI(TAG, "Stream handle=%d, last minute: %lu sent, %lu refused, %lu failed", h,
-                         (unsigned long)min->sent, (unsigned long)min->refused, (unsigned long)min->failed);
+                struct ble_gap_conn_desc desc;
+                unsigned itvl = 0, lat = 0;
+                if (h != BLE_HS_CONN_HANDLE_NONE && ble_gap_conn_find(h, &desc) == 0) {
+                    itvl = desc.conn_itvl * 5 / 4;
+                    lat = desc.conn_latency;
+                }
+                ESP_LOGI(TAG, "Stream handle=%d, last minute: %lu sent, %lu held back, %lu failed, %lu merged, "
+                         "%lu lost; interval %u ms, latency %u; msys %d/%d free", h, (unsigned long)min->sent,
+                         (unsigned long)min->refused, (unsigned long)min->failed, (unsigned long)merged,
+                         (unsigned long)overflow, itvl, lat, os_msys_num_free(), os_msys_count());
             }
             *min = (stream_stats_t){ 0 };
         }
@@ -1163,8 +1175,11 @@ esp_err_t ble_server_notify_to(const ble_receiver_t *r, const uint8_t *data, siz
         return ESP_ERR_INVALID_ARG;
     }
 
-    // Leave the shared msys pool enough for ATT responses: another phone's discovery must never starve.
-    if (os_msys_num_free() < STREAM_MSYS_RESERVE) {
+    // Leave the shared msys pool enough for ATT responses: another phone's discovery must never starve. A device
+    // with packets already in flight (a link that is behind) stops at the reserve; one with none may still send
+    // while a few blocks are left, so a backed-up phone cannot hold up the other one.
+    int in_flight = STREAM_PKTS - s_stream_mp[r->slot].mp_num_free;
+    if (os_msys_num_free() < (in_flight > 0 ? STREAM_MSYS_RESERVE : STREAM_MSYS_MIN)) {
         s_stats[r->slot].refused++;
         return ESP_ERR_NO_MEM;
     }

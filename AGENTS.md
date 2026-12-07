@@ -144,3 +144,6 @@ On this branch the comma 3X USB line `C,1,7f0,<hex>` is `COMMA_status`. `can_man
 Update this file, on `wifi-stream` only, in the same commit as any change on this branch. New paths, behavior, and open work go here before the commit. Do not add it to `main`.
 
 Short commit subjects. PR body, when there is a PR: the bug, the fix, and how it was tested. Say when the check was host-only. Leave shared branches un-rewritten.
+
+## Upstream-ready branch (planned)
+See HANDOFF.md "Upstream-ready Bluetooth speedup". Branches `upstream/bluetooth-speedup` are built from upstream `main` by hand-porting per topic; do not cherry-pick fork-only work (op queue, 0x4F/0x52, per-device stream). Fork only; upstream PRs need the owner's explicit OK.

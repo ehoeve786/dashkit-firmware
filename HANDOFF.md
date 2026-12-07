@@ -2,19 +2,19 @@
 
 For the next agent or model picking this up with no history.
 
-Last updated: 2026-12-07 14:55Z. Times are UTC (YYYY-MM-DD HH:MMZ), taken from GitHub; "≈" marks times taken from session logs or relayed by the Dispatcher.
+Last updated: 2026-12-07 15:05Z. Times are UTC (YYYY-MM-DD HH:MMZ), taken from GitHub; "≈" marks times taken from session logs or relayed by the Dispatcher.
 
-Read `AGENTS.md` too: it describes the code layout. It was written on `wifi-stream`, the branch the DashKit is still running.
+Read `AGENTS.md` too: it describes the code layout. It was written on `wifi-stream`, the branch the DashKit ran until 2026-12-07.
 
 ## Branches and what runs where
 
 | Branch | Role |
 |---|---|
 | `comma-via-dashkit` | Daily branch. Merge fix/feat/perf branches here, and only with the owner's go-ahead. Tip at handoff: `c6e62a3` (PR #14). |
-| `wifi-stream` | Older working branch. The DashKit in the car still runs `0302287` (committed 2026-12-03 22:45Z) from it (boot "V,Dec  3 2026 22:46:48"). |
+| `wifi-stream` | Older working branch. The DashKit ran `0302287` (committed 2026-12-03 22:45Z, boot "V,Dec  3 2026 22:46:48") from it until the flash on 2026-12-07. |
 | `main` | Upstream mirror (softwiredtech/dashkit-firmware). Never commit here. |
 
-Nothing on daily after `0302287` has been flashed yet. That includes the perf merges (`a60903e`, `34fd889`, `079bf65`) and the OTA fix below.
+Flashed ≈2026-12-07 02:04Z by the owner: the CI build of `36429f8` ("V,Dec  7 2026 01:35:00"). It includes the daily perf merges up to `079bf65` (`a60903e`, `34fd889`) and the OTA fix below. Anything merged to daily after `c6e62a3` is not on the device.
 
 ## What was done
 
@@ -67,10 +67,9 @@ Nothing on daily after `0302287` has been flashed yet. That includes the perf me
 
 ## TODO (each needs the owner's go-ahead before code, merge or flash)
 
-1. **Flash the OTA fix and verify.** (open since the merge, 2026-12-07 01:38Z)
-   - First install by BLE OTA from the app. The running firmware still has the 3 KB lanes path, so a USB install through the comma risks the same crash.
-   - Then try the comma path with dashkitd fixed as described above.
-   - Check the new boot line: `state=pending`, then "app confirmed valid" about 10 s later.
+1. **Verify an install through the comma with the new firmware.** The OTA fix itself was flashed ≈2026-12-07 02:04Z (running V Dec 7 01:35:00, owner); M lines every ~1 s with no FIFO or queue drops at ≈14:55Z.
+   - Use dashkitd fixed as described above.
+   - Check the boot G line (`boot: reset=… running=… state=pending … last_invalid=…`), the reset reason, and "app confirmed valid" about 10 s later.
 2. **Dashboard lag (two phones):** (raised ≈2026-12-05 01:50Z; turn signals ≈02:05Z, speed ≈02:15Z; fix set proposed ≈02:20Z)
    - 1a. Per-device counters for NO_MEM drops and notify failures, logged once a second in an M/B line. Do this first: it proves or disproves the cause on one drive.
    - 1b. `STREAM_PKTS` 3 → 8 (about 15 KB more static RAM). Check free heap; the M line ends with free heap in KB.
@@ -120,7 +119,7 @@ Projects: CANLens (Android CAN tool), DashPilot (dash apps + bridge; also owns d
   - CANLens #41 (merged ≈2026-12-06 23:54Z), #42 (≈2026-12-07 00:07Z), #43 (opened ≈00:17Z): TCP 62402 with token auth, the "S" handshake, progress view and foreground service.
   - dashkitd.py is edited in place on the C3X and is NOT in git. Backups: dashkitd.py.pre-ota, dashkitd.py.ota-v3.
   - The first install failed (≈2026-12-07 00:31Z): all chunks K-acked, no O line, came back on the old build. Likely a 3 KB lanes_task stack overflow in esp_ota_end.
-  - Firmware fix 36429f8 (committed 2026-12-07 01:31Z; 8 KB update task, boot/partition G line, O-line flush, BLE-OTA owner plus 30 s timeout) is MERGED to dashkit-firmware daily `comma-via-dashkit` (PR #14, merge c6e62a3, 2026-12-07 01:38Z). It is NOT flashed yet: the DashKit still runs the Dec 3 build (wifi-stream 0302287).
+  - Firmware fix 36429f8 (committed 2026-12-07 01:31Z; 8 KB update task, boot/partition G line, O-line flush, BLE-OTA owner plus 30 s timeout) is MERGED to dashkit-firmware daily `comma-via-dashkit` (PR #14, merge c6e62a3, 2026-12-07 01:38Z). FLASHED by the owner ≈2026-12-07 02:04Z: the DashKit runs "V,Dec  7 2026 01:35:00" (the CI build of 36429f8 on top of 079bf65). Read by the Dispatcher over SSH from dashkitd's 62401 stream at ≈14:55Z: M lines every ~1 s, no FIFO or queue drops, uptime ≈46,258 s.
 - Charging "Limited by" (DashPilot #34, opened 2026-12-07 02:33Z, MERGED to daily as a8fbf73 at 02:42Z; APK built, not yet tried in the car):
   - Station flag (0x27D) → Charger.
   - Otherwise, pack current within max(3 A, 2%) of BMS_voltageRegCurrentTarget (0x472) → the battery sets the rate:
@@ -139,8 +138,8 @@ Projects: CANLens (Android CAN tool), DashPilot (dash apps + bridge; also owns d
    - Apps: 2a BlinkerHold 1000→500 ms, Ambient blinker on the lamp phase; 2b lightStatus in the background filter.
    - Then the drive test plan (baseline, iPhone alone, Android foreground, blinker off, wake test).
 2. DashKit OTA (open since ≈2026-12-06 23:26Z):
-   - 36429f8 is on daily (done). Flashing it is open.
-   - First install via BLE OTA (the old firmware can't take the USB path safely), then verify the comma path.
+   - 36429f8 is on daily (2026-12-07 01:38Z) and flashed (≈02:04Z, running V Dec 7 01:35:00, owner). Done.
+   - Remaining: verify an install through the comma with the new firmware (boot G line, reset reason, running/last_invalid).
    - dashkitd must hold all other writers (sport_kd etc.) during the transfer, wait ≥15 s after the restart, reopen without toggling DTR/RTS, and report the boot reset reason.
    - Optional: short sha in PROJECT_VER and the V line; a release job publishing dashkit-firmware.bin plus .sha256.
 3. Put /data/tools/dashkitd.py under version control.

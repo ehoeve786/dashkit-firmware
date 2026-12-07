@@ -121,6 +121,7 @@ typedef struct {
     uint32_t claim_seq;        // order of its last claim (unclaimed -> claimed), 0 = never; picks the primary
     uint32_t itvl_ask_s;       // when we last asked for 15-30 ms (now_s)
     uint8_t  itvl_tries;       // asks since the link was last <= 30 ms (ble_conn_should_reask)
+    uint32_t itvl_check_s;     // when to check the interval after a subscribe (now_s), 0 = no check due
 } conn_slot_t;
 
 static conn_slot_t s_conns[MAX_CONNS];
@@ -275,6 +276,7 @@ static void slot_open(conn_slot_t *slot, uint16_t handle)
     slot->claim_seq = 0;
     slot->itvl_ask_s = 0;
     slot->itvl_tries = 0;
+    slot->itvl_check_s = 0;
     can_filter_open((uint8_t)(slot - s_conns));
 }
 
@@ -533,8 +535,10 @@ static int gap_event_handler(struct ble_gap_event *event, void *arg)
                 if (slot->subscribed) {
                     slot->sub_seq = ++s_sub_seq_counter;
                     slot->itvl_tries = 0;
-                    // Every device that takes the stream shows live data: ask each for a short interval.
-                    request_conn_params(event->subscribe.conn_handle, true);
+                    // Every device that takes the stream shows live data, but asking at once would slow a phone that
+                    // is already faster (Android HIGH, ~11-15 ms, accepts 15-30 and picks 30, which slowed its service
+                    // discovery on a cold open). Check in 2 s and ask only if it is still above 30 ms.
+                    slot->itvl_check_s = now_s() + 2;
                 }
                 ESP_LOGI(TAG, "Notifications %s (handle=%d)",
                          slot->subscribed ? "enabled" : "disabled",
@@ -1179,6 +1183,14 @@ static void stream_stats_report(void)
     for (int i = 0; i < MAX_CONNS; i++) {
         stream_stats_t *sec = &s_stats[i], *min = &s_stats_min[i];
         uint16_t h = s_conns[i].handle;
+        if (s_conns[i].itvl_check_s && t >= s_conns[i].itvl_check_s) {
+            s_conns[i].itvl_check_s = 0;
+            struct ble_gap_conn_desc cd;
+            if (h != BLE_HS_CONN_HANDLE_NONE && s_conns[i].subscribed && ble_gap_conn_find(h, &cd) == 0
+                && cd.conn_itvl > BLE_FAST_ITVL_MAX) {
+                request_conn_params(h, true);
+            }
+        }
         if (sec->failed) {
             ESP_LOGW(TAG, "Stream handle=%d: %lu sent, %lu held back, %lu failed in the last second", h,
                      (unsigned long)sec->sent, (unsigned long)sec->refused, (unsigned long)sec->failed);

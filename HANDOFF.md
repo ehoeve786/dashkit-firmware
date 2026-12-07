@@ -66,6 +66,16 @@ Flashed ≈2026-12-07 02:04Z by the owner: the CI build of `36429f8` ("V,Dec  7 
   - `lanes`: unpinned, priority 1, 3 KB stack. Keep large work out of lanes.
 
 ## TODO (each needs the owner's go-ahead before code, merge or flash)
+0b2. (2026-12-07, from the owner's cold-open serial log after 08df71a) The timings after `Connected` (Android, handle 3, peer ..:CE:87):
+   - Encryption +150 ms (encrypt-on-connect works). The CCCD is restored from the bond, so `Notifications enabled` comes at +153 ms.
+   - MTU +246 ms.
+   - The DashKit's 15–30 ms request lands at +480 ms as **30 ms**. Android had asked for HIGH (≈11–15 ms) and took the 30 ms maximum.
+   - First keepalive (the app's discovery done) +1,168 ms; role +1,618 ms; filter +1,680 ms.
+   - So it took ≈1.7 s from link up to the full stream, plus ≈1.5 s app start, startup scan and connect.
+
+   Branch `perf/no-slowdown-on-subscribe`: the subscribe no longer asks at once. A check runs 2 s later, from the stream path, and asks only if the link is still above 30 ms. iOS starts at 30 ms and Android HIGH at ≈11–15 ms, so neither gets slowed during discovery. Pairs with DashPilot `perf/data-path-first`.
+   - The check and the minute re-ask run from the notify path, so they only run while frames flow; that's fine, because nothing streams otherwise.
+   - Acceptance: on a cold open, the Android's first `Interval` line stays ≤15 ms with no `asked for a short interval` line, and `Connected` → filter write takes ≤≈0.8 s.
 0a. (2026-12-07, owner: "Can't it go faster?", app cold start after a force-stop: ≈3 s "Connecting to DashKit…") Branch `perf/encrypt-on-connect`: on CONNECT of a phone we hold a bond for, `ble_gap_security_initiate` asks it to encrypt at once, in parallel with its MTU exchange and discovery, instead of when the first CCCD write hits an encrypted attribute. A phone that lost its bond fails here as it would at that write. Pairs with DashPilot `perf/android-warm-handoff` (discovery pause 600 → 150 ms). Acceptance: in the serial log, `Encryption change: status=0` follows `Connected` within ≈100–300 ms for both phones, and no new pairing failures; time `Connected` → `Notifications enabled` before/after. On-car checks (dispatcher review):
    - (a) Both iPhone builds (the old one without 0x4F, and a current one) and the Android just encrypt with their existing bond. There should be no pairing prompt and no disconnect. Log check: `Encryption change: status=0 (handle=N, peer ..:XX:YY)` within ≈100 ms of that handle's `Connected` line, for every phone.
    - (b) A phone that lost its bond (e.g. Android "forget device") must not loop pairing attempts. The request is sent only when *we* hold a bond, and the phone answers with a pairing attempt. Outside pairing mode that is refused (`Repeat pairing ignored: not in pairing mode` and/or `Encryption failed …; terminating`), exactly as it was at the first CCCD write before. Any reconnect loop comes from the phone retrying, the same as before this change. Check that there's at most one failed encryption per phone connect attempt, and no extra disconnects compared with the old firmware.

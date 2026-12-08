@@ -6,6 +6,9 @@ Last updated: 2026-12-07 17:30Z. Times are UTC (YYYY-MM-DD HH:MMZ), taken from G
 
 Read `AGENTS.md` too: it describes the code layout. It was written on `wifi-stream`, the branch the DashKit ran until 2026-12-07.
 
+## Kick-down: no Sport frame after release (2026-12-08)
+A car log showed `TX 0x334 BF …` 1 ms after `STOP injection (pedal released)`: the injector checked `s_active`, then waited for the car's frame and sent. It now checks again right before sending (516c026). Same pattern exists upstream (#128 code): small PR candidate after a car test. CANLens session asked (2026-12-08) to save the full DashKit log to a file, because its log view drops lines (missing health and START lines).
+
 ## Branches and what runs where
 
 | Branch | Role |

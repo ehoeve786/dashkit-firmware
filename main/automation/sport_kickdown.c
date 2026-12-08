@@ -232,6 +232,7 @@ static void inject_task(void *arg)
                 stop_injection("live frame lost");
             } else {
                 dbc_pack(f.data, sig_map, MAP_SPORT);
+                if (!s_active) continue;  // released since the check above: no Sport frame after STOP
                 esp_err_t err = can_frame_send(PT_BUS, PT_MSG, &f);
                 if ((count++ % TX_LOG_EVERY) == 0) {
                     ESP_LOGI(TAG, "TX 0x334 %02X %02X %02X %02X %02X %02X %02X %02X (%s)",

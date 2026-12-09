@@ -134,7 +134,7 @@ On this branch the comma 3X USB line `C,1,7f0,<hex>` is `COMMA_status`. `can_man
 2. **Stale `can_get` gates, still open here.** `wiper_off.c` trusts `DAS_control.DAS_accState` and `DAS_status.DAS_autopilotState` with no `can_msg_fresh`. `signal_off.c` extends the blink hold from a lamp `can_get` that never expires. Gear already checks freshness.
 3. **High-beam touch** (`auto_high_beam.c`, the `#117` path) sends only when `VCFRONT_lightingJuniper` (`0x3F5`) and `DAS_bodyControls` are younger than 1 s. A car that never sends that Juniper message takes the "lighting or body controls unavailable" skip.
 4. **README** on this branch: badge 0.3.1, wiper line says "lane assist" (the code gates on Autosteer or TACC), hardware table says SPI 10 MHz (the code is 16).
-5. **USB log copy** (`usb_log.c`): boot line resend and lost-line count are on daily (`41d08cb`, `2638fcd`) and verified on the car 2026-12-09. Still ≈1 line lost a minute (lock collisions at the minute summaries): `perf/log-lock-wait-and-minute-stall` waits up to 2 ms for the lock and splits the count into busy / buffer full; not merged.
+5. **USB log copy** (`usb_log.c`): boot line resend, lost-line count and the 2 ms lock wait are on daily (`41d08cb`, `2638fcd`, `75da555`) and verified on the car 2026-12-09. Left: ≈1 line per 1–2 min lost to a full USB TX buffer (8 KB) at the minute summaries; a short write wait in `put()` or a 16 KB buffer would fix it (not started).
 6. A full image needs the `esp-idf` submodule and the ESP32-S3 toolchain. The README setup is macOS and Homebrew. Host tests are plain gcc.
 
 ## Conventions

@@ -2,9 +2,15 @@
 
 For the next agent or model picking this up with no history.
 
-Last updated: 2026-12-09 15:00Z. Times are UTC (YYYY-MM-DD HH:MMZ), taken from GitHub; "≈" marks times taken from session logs or relayed by the Dispatcher.
+Last updated: 2026-12-09 15:00Z (car check of 75da555 15:00Z). Times are UTC (YYYY-MM-DD HH:MMZ), taken from GitHub; "≈" marks times taken from session logs or relayed by the Dispatcher.
 
 Read `AGENTS.md` too: it describes the code layout. It was written on `wifi-stream`, the branch the DashKit ran until 2026-12-07.
+
+## 75da555 on the car (2026-12-09 07:50–07:56 MST, `can-log-comma-2026-12-09-075042`, read by the Dispatcher)
+- Line 1 `diagnostic records on (usb switched on)`, line 2 `boot: reset=3 (sw) prev_uptime=970s running=ota_0 state=valid … V=Dec 9 2026 14:47:28, 19205 ms ago`: OTA restart, no rollback.
+- bus0 health `stall max / last minute`: 17/17 in the first minute, then 17/1–3. The 17 ms is a one-off at boot, so the "stall" question is settled. bus1 2/1–2. 0 SPI errors, 0 overflows, TEC/REC 0.
+- Stream: ≈2,730–2,800 sent/min per phone, 0 failed, 0 lost, 30 ms, msys 72/72 (15 held back once in the first minute).
+- `usb_log`: 4 in ≈6 min, all `1 log lines lost (0 busy, 1 buffer full)`. The lock wait removed the busy drops. What's left is the USB TX ring buffer (8 KB, `can_manager.c` driver install) being full at the minute summaries, when the log burst meets ≈350 frame lines/s to the comma. Next step, if the owner wants it: give log writes a short wait (≈2 ms) in `usb_log.c` `put()` or a larger TX buffer (16 KB costs 8 KB RAM). Not started.
 
 ## 2638fcd on the car (2026-12-09 07:34 MST recording, read by the Dispatcher); branch `perf/log-lock-wait-and-minute-stall` (not merged)
 Verified: line 1 `diagnostic records on (usb switched on)`, line 2 `boot: reset=3 (sw) prev_uptime=1140s running=ota_1 state=valid … V=Dec 9 2026 14:20:17, 42733 ms ago`: the OTA restart after 19 min on 41d08cb, no rollback. Stream 0 failed/0 lost; bus health 0 errors.

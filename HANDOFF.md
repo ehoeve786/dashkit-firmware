@@ -6,6 +6,9 @@ Last updated: 2026-12-07 17:30Z. Times are UTC (YYYY-MM-DD HH:MMZ), taken from G
 
 Read `AGENTS.md` too: it describes the code layout. It was written on `wifi-stream`, the branch the DashKit ran until 2026-12-07.
 
+## Simplify review (2026-12-09)
+8d36b6d: one BLE record writer (`put_record`), dead `ble_stream_build` and `ble_server_notify_max` removed, `host_frame_parse` shared by "T" and "C" lines, `firmware_update(size, read)`, `enqueue_stamped`. Host tests pass; ESP-IDF build only in CI. Deferred (larger, need a car test): report the comma link as a DASHKIT_status bit instead of the zero 0x7F0 marker; a `usb_link` module out of can_manager; a `can_diag` consumer mask instead of save/restore of the enable flag; a `dashkit_status` module (sport_kickdown reports through battery_preheat today); one idle mechanism for automations/injectors; skip packing when a device's pool is full; gate the C3X tap on a USB listener; timer-callback SPI reads into the RX task; NimBLE Service Changed instead of the build-id GATT cache check.
+
 ## Kick-down: no Sport frame after release (2026-12-08)
 A car log showed `TX 0x334 BF …` 1 ms after `STOP injection (pedal released)`: the injector checked `s_active`, then waited for the car's frame and sent. It now checks again right before sending (516c026). Same pattern exists upstream (#128 code): small PR candidate after a car test. CANLens now saves the full DashKit log per recording as `dashkit-log-<time>.log` (CANLens #52, build 0.1.383), because its log view drops lines.
 

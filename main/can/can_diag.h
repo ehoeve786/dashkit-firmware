@@ -67,8 +67,13 @@ static inline void can_diag_pack4(uint8_t out[8], uint32_t a, uint32_t b, uint32
     can_diag_put16(out + 6, d);
 }
 
-// Switch the records on or off. Switching on sends a HELLO record.
-void can_diag_set_enabled(bool enabled);
+// Who wants the records: each sets or clears only its own bit, and records flow while any bit is set.
+#define CAN_DIAG_BY_APP  0x01   // the app's switch (VC_CMD_DIAG_LOG); cleared when the last phone disconnects
+#define CAN_DIAG_BY_USB  0x02   // a USB host ("L,1" or an armed host transmit)
+
+// Switch one user's records on or off. Switching on sends a HELLO record (also when already on: the app asks
+// again after every connect).
+void can_diag_set(uint8_t who, bool on);
 bool can_diag_enabled(void);
 
 // Queue one record for the app (no-op while disabled). `bus` is the CAN bus the

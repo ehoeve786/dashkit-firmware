@@ -369,7 +369,7 @@ static void vehicle_control_task(void *arg)
             continue;
         }
         if (req.opcode == VC_CMD_DIAG_LOG) {
-            can_diag_set_enabled(req.value != 0);
+            can_diag_set(CAN_DIAG_BY_APP, req.value != 0);
             continue;
         }
         if (req.opcode == VC_CMD_REBOOT) {

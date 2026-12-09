@@ -2,7 +2,7 @@
 // pedal is past the threshold in Drive.
 
 #include "automation.h"
-#include "battery_preheat.h"
+#include "dashkit_status.h"
 #include "dbc.h"
 #include "vehicle_control.h"
 
@@ -96,7 +96,7 @@ static void stop_injection(const char *why)
         return;
     }
     s_active = false;
-    battery_preheat_report_kickdown(false);
+    dashkit_status_set(DASHKIT_STATUS_KICKDOWN, false);
     ESP_LOGW(TAG, "STOP injection (%s)", why);
 }
 
@@ -120,7 +120,7 @@ static void start_injection(double pedal_pct)
     s_baseline = (int)map;
     s_active = true;
     if (s_task) xTaskNotifyGive(s_task);
-    battery_preheat_report_kickdown(true);
+    dashkit_status_set(DASHKIT_STATUS_KICKDOWN, true);
     ESP_LOGW(TAG, "START injection: pedal %.0f%% >= %u%%, car map=%d -> SPORT",
              pedal_pct, s_threshold_pct, s_baseline);
 }

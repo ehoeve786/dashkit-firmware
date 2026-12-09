@@ -23,11 +23,13 @@ typedef struct {
 // ble_stream_pick_primary); none during an OTA update.
 size_t ble_server_receivers(ble_receiver_t *out, size_t max);
 
-// Send a batch of CAN frames to one device as a BLE notification (at most 512 bytes).
-// Data must be in DashPilot wire format: [count][bus,addr_LE32,len,data...]...
-// Returns ESP_OK if the notification was queued, ESP_ERR_NO_MEM while the device's
-// earlier packets are still waiting (each device has a few buffers of its own),
-// ESP_ERR_INVALID_STATE during an OTA update.
+// True if a packet for this device would be taken now: not during an OTA update, and not while the device's
+// earlier packets are still waiting (each device has a few buffers of its own) or the shared pool is at its
+// reserve (counted as refused). Check before building a packet.
+bool ble_server_can_notify(const ble_receiver_t *r);
+
+// Send a packet of CAN frames (ble_stream.h formats, at most 512 bytes) to one device as a BLE notification,
+// after ble_server_can_notify(). ESP_OK if the notification was queued.
 esp_err_t ble_server_notify_to(const ble_receiver_t *r, const uint8_t *data, size_t len);
 
 // Frames merged and lost in a stream slot's queue since the last call (main.c owns the queues). For the minute

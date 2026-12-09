@@ -507,7 +507,7 @@ static int gap_event_handler(struct ble_gap_event *event, void *arg)
             ble_ota_on_disconnect(handle);   // ends an update only if this phone started it
             update_active();
             if (conn_count() == 0) {
-                can_diag_set_enabled(false);
+                can_diag_set(CAN_DIAG_BY_APP, false);
             }
         }
         start_advertising();
@@ -1274,24 +1274,30 @@ static void stream_stats_report(void)
     }
 }
 
-esp_err_t ble_server_notify_to(const ble_receiver_t *r, const uint8_t *data, size_t len)
+bool ble_server_can_notify(const ble_receiver_t *r)
 {
     stream_stats_report();
     // Pause CAN notifications during OTA to avoid BLE congestion
-    if (ble_ota_is_in_progress()) {
-        return ESP_ERR_INVALID_STATE;
-    }
-    if (r->slot >= MAX_CONNS || len > 512) {
-        return ESP_ERR_INVALID_ARG;
+    if (ble_ota_is_in_progress() || r->slot >= MAX_CONNS) {
+        return false;
     }
 
     // Leave the shared msys pool enough for ATT responses: another phone's discovery must never starve. A device
     // with packets already in flight (a link that is behind) stops at the reserve; one with none may still send
     // while a few blocks are left, so a backed-up phone cannot hold up the other one.
-    int in_flight = STREAM_PKTS - s_stream_mp[r->slot].mp_num_free;
-    if (os_msys_num_free() < (in_flight > 0 ? STREAM_MSYS_RESERVE : STREAM_MSYS_MIN)) {
+    int free = s_stream_mp[r->slot].mp_num_free;   // 0: this device's earlier packets are still waiting
+    int in_flight = STREAM_PKTS - free;
+    if (!free || os_msys_num_free() < (in_flight > 0 ? STREAM_MSYS_RESERVE : STREAM_MSYS_MIN)) {
         s_stats[r->slot].refused++;
-        return ESP_ERR_NO_MEM;
+        return false;
+    }
+    return true;
+}
+
+esp_err_t ble_server_notify_to(const ble_receiver_t *r, const uint8_t *data, size_t len)
+{
+    if (r->slot >= MAX_CONNS || len > 512) {
+        return ESP_ERR_INVALID_ARG;
     }
     struct os_mbuf *om = os_mbuf_get_pkthdr(&s_stream_pool[r->slot], 0);
     if (!om) {

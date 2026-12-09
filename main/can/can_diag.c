@@ -8,16 +8,16 @@
 
 static const char *TAG = "can_diag";
 
-static volatile bool s_enabled;
+static uint8_t s_who;   // CAN_DIAG_BY_* bits, changed atomically
 
 bool can_diag_enabled(void)
 {
-    return s_enabled;
+    return __atomic_load_n(&s_who, __ATOMIC_RELAXED) != 0;
 }
 
 void can_diag_emit(uint8_t bus, uint32_t id, const uint8_t data[8])
 {
-    if (!s_enabled) return;
+    if (!can_diag_enabled()) return;
     can_tagged_frame_t f;
     memset(&f, 0, sizeof(f));
     f.bus_id = (uint8_t)(CAN_DIAG_BUS_FLAG | (bus & 0x0F));
@@ -28,15 +28,13 @@ void can_diag_emit(uint8_t bus, uint32_t id, const uint8_t data[8])
     can_manager_inject_unfiltered(&f);
 }
 
-void can_diag_set_enabled(bool enabled)
+void can_diag_set(uint8_t who, bool on)
 {
-    if (enabled != s_enabled) {
-        ESP_LOGI(TAG, "diagnostic records %s", enabled ? "on" : "off");
-    }
-    s_enabled = enabled;
-    if (!enabled) return;
+    uint8_t was = on ? __atomic_fetch_or(&s_who, who, __ATOMIC_RELAXED) : __atomic_fetch_and(&s_who, (uint8_t)~who, __ATOMIC_RELAXED);
+    uint8_t now = on ? (uint8_t)(was | who) : (uint8_t)(was & ~who);
+    if (!was != !now) ESP_LOGI(TAG, "diagnostic records %s", now ? "on" : "off");
+    if (!on) return;
 
-    // Also when it was already on: the app asks again after every connect.
     uint8_t d[8] = {0};
     d[0] = CAN_DIAG_FORMAT;
     d[1] = 1;

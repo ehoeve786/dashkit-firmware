@@ -9,10 +9,11 @@
 //
 // Runs on the shared automation timer (2 ms tick), started only while preheat is
 // on. After each of the car's UI_tripPlanning frames it rewrites the frame with
-// the preheat fields set. DASHKIT_status goes out from its own 1 s timer.
+// the preheat fields set. Its state goes to the app in DASHKIT_status (dashkit_status.c).
 
 #include "automation.h"
 #include "battery_preheat.h"
+#include "dashkit_status.h"
 #include "vehicle_control.h"  // VC_CMD_BATTERY_PREHEAT
 #include "dbc.h"
 #include "can_manager.h"
@@ -50,42 +51,11 @@ bool battery_preheat_enabled(void)
     return s_enabled;
 }
 
-static volatile bool s_kickdown;
-
-// Tells the app whether the injection is on, as an app-only frame (never sent on CAN): DASHKIT_status, bus 1,
-// 0x7F3, bit 0 (bit 1: sport kick-down injecting Standard). Once a second and on every change, so the app's
-// Preheat button matches after a reconnect, an app restart or a multi-finger toggle.
-static void report(void)
-{
-    can_tagged_frame_t t = { .bus_id = BUS, .frame = { .id = 0x7F3, .dlc = 1,
-                                                       .data = { (uint8_t)(s_enabled | s_kickdown << 1) } } };
-    can_manager_inject(&t);
-}
-
-void battery_preheat_report_kickdown(bool on)
-{
-    s_kickdown = on;
-    report();
-}
-
 // ---- Automation hooks ----
-static void report_cb(void *arg)
-{
-    (void)arg;
-    report();
-}
-
 static void battery_preheat_init(automation_t *self)
 {
     (void)self;
     s_enabled = false;
-    const esp_timer_create_args_t args = { .callback = report_cb, .name = "preheat_report" };
-    esp_timer_handle_t timer;
-    if (esp_timer_create(&args, &timer) == ESP_OK) {
-        esp_timer_start_periodic(timer, 1000 * 1000);
-    } else {
-        ESP_LOGE(TAG, "report timer create failed");
-    }
     // The DBC value cache keeps the live UI_tripPlanning frame automatically
     // (used as the read-modify-write base in on_tick); no watch needed.
     ESP_LOGI(TAG, "battery preheat injector ready (disabled)");
@@ -157,7 +127,7 @@ static void battery_preheat_on_config(automation_t *self, uint8_t opcode, uint16
     if (enable) {
         automation_tick_start(self);
     }
-    report();
+    dashkit_status_set(DASHKIT_STATUS_PREHEAT, enable);
 }
 
 automation_t battery_preheat_automation = {

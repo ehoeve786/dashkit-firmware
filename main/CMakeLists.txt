@@ -39,6 +39,7 @@ idf_component_register(
         "can/dbc/dbc_generated.c"
         "controls/vehicle_control.c"
         "controls/battery_preheat.c"
+        "controls/dashkit_status.c"
         "automation/automation_manager.c"
         "automation/wiper_off.c"
         "automation/auto_high_beam.c"

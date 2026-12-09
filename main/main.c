@@ -9,6 +9,7 @@
 #include "dbc.h"
 #include "automation_manager.h"
 #include "vehicle_control.h"
+#include "dashkit_status.h"
 #include "mcp251xfd.h"
 #include "ble_server.h"
 #include "ble_stream.h"
@@ -124,7 +125,7 @@ static void send_to(const ble_receiver_t *r, const can_tagged_frame_t *batch, in
         if (want_frame(&batch[i], (void *)r)) ble_coalesce_put(&q->c, &batch[i]);
     }
     static bool packed[BLE_COALESCE_MAX];
-    for (;;) {
+    while (q->c.n && ble_server_can_notify(r)) {   // check first: a packet the device can't take is not built
         size_t len = ble_coalesce_pack(&q->c, packed, buf, max, r->compact);
         if (!len || ble_server_notify_to(r, buf, len) != ESP_OK) return;  // not sent: it stays and is merged into
         ble_coalesce_remove(&q->c, packed);
@@ -212,6 +213,7 @@ void app_main(void)
     dbc_init();
 
     ESP_ERROR_CHECK(automation_manager_init());
+    dashkit_status_init();
 
     ESP_ERROR_CHECK(vehicle_control_init());
 

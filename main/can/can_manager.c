@@ -10,6 +10,7 @@
 #include "dbc.h"
 #include "mcp251xfd.h"
 #include "firmware_update.h"
+#include "dashkit_status.h"
 #include "board.h"
 #include "esp_system.h"
 #include "esp_app_desc.h"
@@ -70,8 +71,8 @@ static void route_report_cb(void *arg)
 //       The CAN RX path only queues (never blocks; dropped if the queue is full).
 //  in:  "C,<bus>,<id>,<hex>" frames for the app only (never sent on CAN): bus 1 id 0x7F0 = openpilot state
 //       (COMMA_status), bus 2 = the C3X's party bus, bus 3 = its Autopilot side. Anything else, or a line that isn't
-//       exactly one frame (a write cut short on the C3X), is dropped. No status for 2 s (C3X off or unplugged): one
-//       all-zero COMMA_status clears it, and whole buses go back to BLE.
+//       exactly one frame (a write cut short on the C3X), is dropped. While statuses come, DASHKIT_status has
+//       DASHKIT_STATUS_COMMA set; none for 2 s (C3X off or unplugged) clears it, and whole buses go back to BLE.
 //
 // The same port serves the CanPilot app on a phone, plugged in instead of the C3X (its transmit lines can also
 // come over BLE, see can_manager_host_line; then the C3X stays on this port and sees none of the "H" and "D" lines):
@@ -199,7 +200,6 @@ static void lanes_task(void *arg)
     int il = 0;
     int64_t last_c = 0, last_s = 0, last_a = 0, last_l = 0, last_h = 0, last_u = 0, last_m = 0;
     host_line_t ble_line;
-    bool diag_before = false;
     for (;;) {
         int r;
         while ((r = usb_serial_jtag_read_bytes(b, sizeof(b), 0)) > 0) {
@@ -212,15 +212,19 @@ static void lanes_task(void *arg)
                 if (!strcmp(in, "L,1")) last_u = last_l = esp_timer_get_time();
                 else if (!strcmp(in, "L,0")) last_l = 0;
                 else if (host_tx_line(in, line_ms)) last_u = esp_timer_get_time();
-                else if (c3x_line(in)) { last_c = esp_timer_get_time(); s_c3x_up = true; }
+                else if (c3x_line(in)) {
+                    last_c = esp_timer_get_time();
+                    if (!s_c3x_up) dashkit_status_set(DASHKIT_STATUS_COMMA, true);
+                    s_c3x_up = true;
+                }
                 il = 0;
             }
         }
         int64_t now = esp_timer_get_time();
-        if (last_c && now - last_c > 2000000) {
-            c3x_line("C,1,7f0,0000000000000000");
+        if (last_c && now - last_c > 2000000) {   // the comma went quiet
             last_c = 0;
             s_c3x_up = false;
+            dashkit_status_set(DASHKIT_STATUS_COMMA, false);
         }
         if (now - last_a >= 100000) {  // can_filter_all takes the filter lock: sampled, not per frame
             last_a = now;
@@ -230,8 +234,7 @@ static void lanes_task(void *arg)
             s_host_armed = host_tx_armed((uint32_t)(now / 1000));
             s_host_usb = last_u && now - last_u < 2000000;
             bool up = s_host_all || s_host_armed;
-            if (up && !s_host_up) { diag_before = can_diag_enabled(); can_diag_set_enabled(true); }
-            if (!up && s_host_up) can_diag_set_enabled(diag_before);
+            if (up != s_host_up) can_diag_set(CAN_DIAG_BY_USB, up);
             s_host_up = up;
         }
         while (xQueueReceive(s_host_line_q, &ble_line, 0) == pdTRUE) host_tx_line(ble_line.text, (uint32_t)(now / 1000));

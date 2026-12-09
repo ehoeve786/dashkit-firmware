@@ -72,7 +72,7 @@ void usb_log_set_banner(void (*fn)(void))
     if (esp_timer_create(&args, &s_banner) != ESP_OK) s_banner = NULL;
 }
 
-void usb_log_listener_up(void)
+void usb_log_banner_again(void)
 {
     // On the esp_timer task: the USB link's own task has too little stack for a log call.
     if (s_banner) esp_timer_start_once(s_banner, 0);   // already pending: ESP_ERR_INVALID_STATE, fine

@@ -1,5 +1,6 @@
 #include "can_diag.h"
 #include "can_manager.h"
+#include "usb_log.h"
 #include "mcp251xfd_stream.h"
 
 #include "esp_log.h"
@@ -36,6 +37,7 @@ void can_diag_set(uint8_t who, bool on)
         ESP_LOGI(TAG, "diagnostic records %s (%s switched %s)", now ? "on" : "off",
                  who == CAN_DIAG_BY_APP ? "app" : who == CAN_DIAG_BY_USB ? "usb" : "?", on ? "on" : "off");
     }
+    if (on && !(was & who)) usb_log_banner_again();   // a recording started: it gets the boot line too
     if (!on) return;
 
     uint8_t d[8] = {0};

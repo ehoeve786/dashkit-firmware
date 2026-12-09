@@ -10,5 +10,6 @@ void usb_log_init(void);
 // (the boot line comes before the comma 3X is heard). Call once, after usb_log_init.
 void usb_log_set_banner(void (*fn)(void));
 
-// Called by the USB link when the comma 3X or a USB host is first heard (again).
-void usb_log_listener_up(void);
+// Logs the banner again (on the esp_timer task): called when the comma 3X or a USB host is first heard (again) and
+// when diagnostic records switch on (a CANLens recording starts, maybe long after the boot).
+void usb_log_banner_again(void);

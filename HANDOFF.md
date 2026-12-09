@@ -11,12 +11,12 @@ Build `V,Dec 9 2026 15:42:58` (no bus 1 to the comma + usb_link split + C3X tap 
 - Boot line OK: `reset=3 (sw) prev_uptime=6450s running=ota_0 state=valid`, the OTA restart after ≈1 h 47 min on 7bbbc4b.
 - The boot line was logged again at 10:03:39 when the comma came back. The comma went offroad at 10:01:04, and both its own log and the DashKit USB log are silent until 10:03:39 (137 s for the comma). Uptime is continuous, so it was not a reset.
 - Comma frame-line write drops (`M,` field 10): +7 in ≈8 min (7bbbc4b: 65 in ≈2.5 min), so ≈30× fewer with bus 1 off the USB link.
-- `usb_log … buffer full`: 3 in 8 min, all within 90 s after the comma's 137 s pause (its reader catching up); one bus1 health line was lost.
+- `usb_log … buffer full`: 3 in 8 min, all within 90 s after the comma's 137 s pause (the comma starting back up after the stop); one bus1 health line was lost.
 - Heap 78 free / 74 lowest / 31 largest block KB.
 - Health 0 errors; stall last minute 1–3 ms, since boot 4–6 ms.
 - Stream ≈2,740–2,790 sent/min per phone, 0 failed / 0 lost. The second phone reconnected ≈10:03 (handle 3 → 2; likely the new APK install).
 - Kick-down: 5 START/STOP pairs, every STOP logged.
-- Not checked yet: can3 (DashKit bus 0) completeness in the comma CAN log. The 37 MB .zst is on the phone until it uploads on Wi-Fi.
+- can3 (DashKit bus 0 via dashkitd) in the comma CAN log: 848,221 frames, ≈2,400/s while the comma was up (the `M,` line says ≈2,440 fps on bus 0). Its only long gap is the comma's own 136 s pause (10:01:23–10:03:39; panda can0/can1/can2 have the same gap). That was the owner out of the car: DI_gear R→D→P at 10:01:04.7 (the comma went offroad at 10:01:04), driver door OPENED 10:01:14.0, gear SNA 10:01:17.6; back at 10:03:39.5 (door CLOSED, D). The same sequence ends the recording (P 10:06:48, door 10:06:55, SNA 10:06:57). Outside it: 6 gaps over 200 ms (panda can0: 7) and one of 2.5 s, which is the end of the recording, so it is complete. Read on the phone: PocketPilot `shell_exec` (shell user) can read CANLens's files where Termux can't; copy to a scratch folder, then `zstd -dc` in Termux.
 Next: watch a longer drive; leave the residual buffer-full drops unless they show up outside comma restarts.
 
 ## Simplify groups 2 and 3 (numbering from the 2026-12-09 03:59Z session, relayed by the Dispatcher)

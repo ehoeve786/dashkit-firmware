@@ -2,9 +2,15 @@
 
 For the next agent or model picking this up with no history.
 
-Last updated: 2026-12-09 14:35Z. Times are UTC (YYYY-MM-DD HH:MMZ), taken from GitHub; "≈" marks times taken from session logs or relayed by the Dispatcher.
+Last updated: 2026-12-09 15:00Z. Times are UTC (YYYY-MM-DD HH:MMZ), taken from GitHub; "≈" marks times taken from session logs or relayed by the Dispatcher.
 
 Read `AGENTS.md` too: it describes the code layout. It was written on `wifi-stream`, the branch the DashKit ran until 2026-12-07.
+
+## 2638fcd on the car (2026-12-09 07:34 MST recording, read by the Dispatcher); branch `perf/log-lock-wait-and-minute-stall` (not merged)
+Verified: line 1 `diagnostic records on (usb switched on)`, line 2 `boot: reset=3 (sw) prev_uptime=1140s running=ota_1 state=valid … V=Dec 9 2026 14:20:17, 42733 ms ago`: the OTA restart after 19 min on 41d08cb, no rollback. Stream 0 failed/0 lost; bus health 0 errors.
+- `usb_log: 1 log lines lost` about once a minute (8 in ≈5 min); a bus0 health line was one of them. The minute summaries (two Stream lines, two health lines) come from different tasks within ≈1 ms, and the lock was taken with 0 wait, so one of them was dropped. The branch waits up to 2 ms for the lock (skips at once for a log from inside the hook) and splits the count into `busy` / `buffer full`.
+- bus0 `stall max 18 ms` (bus1 1–2): that figure is the maximum since boot, not the current state. Similar values were seen at other boots on older firmware (3da7b6c after its mid-drive reboot: 13–15 ms; 41d08cb at 07:17: 19/18 ms), always with 0 overflows. The likely cause is a one-off stall during boot (flash writes such as NVS/otadata stop code running from flash on both cores), not a regression from the log changes, which touch no CAN path. Not proven. The branch adds `last minute <ms>` to the health line, so the running state is visible.
+Local build and CAN host tests pass.
 
 ## 41d08cb flashed (≈2026-12-09 07:15 MST); boot line also on recording start (branch `fix/boot-line-on-record`, not merged)
 Running V,Dec 9 2026 14:11:14. Recording `can-log-comma-2026-12-09-071700` begins `(113152) can_diag: diagnostic records on (usb switched on)`: fix (c) works. No `boot:` line: the comma was heard (and got it) ≈113 s before CANLens began saving. So the boot line is now also logged again each time diagnostic records switch on for a user (`can_diag_set` → `usb_log_banner_again`); `usb_log_listener_up` is renamed to that. Local build and CAN host tests pass. Until it is flashed, unplugging and replugging the comma USB during a recording makes 41d08cb log the boot line. CANLens uploads finished recordings to the canlens-logs `recordings` release and deletes them from the phone; Termux on the phone sees the recording folders as empty.

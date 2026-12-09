@@ -5,34 +5,41 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "freertos/task.h"
 #include <stdarg.h>
 #include <stdio.h>
 
 #define LOG_MAX 300   // longer log lines are cut
 
 static bool              s_open;   // the last log piece didn't end its line: the next one continues it
-static SemaphoreHandle_t s_lock;   // the line buffer: one task at a time, a busy one skips (also a log from within)
-static uint32_t          s_lost;   // pieces not copied while a reader was there, not yet reported (atomic)
+static SemaphoreHandle_t s_lock;   // the line buffer: one task at a time; a log from within the hook skips
+static uint32_t          s_lost_busy;   // pieces not copied while a reader was there, not yet reported (atomic):
+static uint32_t          s_lost_full;   //   the line lock stayed busy / the USB buffer was full
+#define LOCK_WAIT_MS 2     // another task's line takes well under 1 ms (format + a non-blocking copy); keep a logging task's delay small
 static void            (*s_banner_fn)(void);
 static esp_timer_handle_t s_banner;
 
 // Writes all of buf or counts it lost (0 wait: a log call must never block on the USB host).
 static void put(const char *buf, int len)
 {
-    if (usb_serial_jtag_write_bytes(buf, len, 0) != len) __atomic_fetch_add(&s_lost, 1, __ATOMIC_RELAXED);
+    if (usb_serial_jtag_write_bytes(buf, len, 0) != len) __atomic_fetch_add(&s_lost_full, 1, __ATOMIC_RELAXED);
 }
 
 static int log_hook(const char *fmt, va_list args)
 {
     // a copy for whoever reads the USB port (comma 3X, app), as whole lines: the frame lines come between them
     if (can_manager_usb_listener()) {
-        if (xSemaphoreTake(s_lock, 0) == pdTRUE) {
+        // Wait a little for another task's line (a log from within this hook, by the holder itself, skips at once).
+        bool mine = xSemaphoreGetMutexHolder(s_lock) == xTaskGetCurrentTaskHandle();
+        if (!mine && xSemaphoreTake(s_lock, pdMS_TO_TICKS(LOCK_WAIT_MS)) == pdTRUE) {
             static char line[LOG_MAX + 3];
-            uint32_t lost = __atomic_exchange_n(&s_lost, 0, __ATOMIC_RELAXED);
-            if (lost && !s_open) {   // reported between whole lines only
-                put(line, snprintf(line, sizeof(line), "G,usb_log: %lu log lines lost\n", (unsigned long)lost));
-            } else if (lost) {
-                __atomic_fetch_add(&s_lost, lost, __ATOMIC_RELAXED);
+            if (!s_open) {   // reported between whole lines only
+                uint32_t busy = __atomic_exchange_n(&s_lost_busy, 0, __ATOMIC_RELAXED);
+                uint32_t full = __atomic_exchange_n(&s_lost_full, 0, __ATOMIC_RELAXED);
+                if (busy + full) {
+                    put(line, snprintf(line, sizeof(line), "G,usb_log: %lu log lines lost (%lu busy, %lu buffer full)\n",
+                                       (unsigned long)(busy + full), (unsigned long)busy, (unsigned long)full));
+                }
             }
             va_list copy;
             va_copy(copy, args);
@@ -48,7 +55,7 @@ static int log_hook(const char *fmt, va_list args)
             }
             xSemaphoreGive(s_lock);
         } else {
-            __atomic_fetch_add(&s_lost, 1, __ATOMIC_RELAXED);
+            __atomic_fetch_add(&s_lost_busy, 1, __ATOMIC_RELAXED);
         }
     }
     return vprintf(fmt, args);  // the console as before

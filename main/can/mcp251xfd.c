@@ -117,6 +117,7 @@ typedef struct {
     mcpfd_stream_t      stream;
     SemaphoreHandle_t   spi_gate;
     uint32_t            stall_max_boot_us; // longest read step or busy gap since boot (test diagnostics)
+    uint32_t            stall_max_min_us;  // the same since the last health line
     volatile bool       stream_ready;      // filters programmed, chip in normal mode
     mcpfd_stats_t       stats_reported;    // snapshot at the last report
     uint8_t             health_reports;    // reports since the last health line
@@ -411,6 +412,8 @@ static void overflow_report_cb(void *arg)
     ctx->busy_gap_max_us = 0;
     if (step_max > ctx->stall_max_boot_us) ctx->stall_max_boot_us = step_max;
     if (gap_max > ctx->stall_max_boot_us) ctx->stall_max_boot_us = gap_max;
+    if (step_max > ctx->stall_max_min_us) ctx->stall_max_min_us = step_max;
+    if (gap_max > ctx->stall_max_min_us) ctx->stall_max_min_us = gap_max;
     if (ov != ov_was || now.tx_full != was->tx_full) {
         ESP_LOGI(TAG, "bus%u stream: rx %lu fps, overflows %lu (+%lu; per lane +%lu +%lu +%lu +%lu) "
                       "tx %lu (full %lu) step max %lu us, busy gap max %lu us",
@@ -473,10 +476,13 @@ static void overflow_report_cb(void *arg)
         ctx->health_reports = 0;
         uint32_t trec = 0;
         bool ok = read_reg32(ctx, REG_C1TREC, &trec) == ESP_OK;  // -1: the read failed
-        ESP_LOGI(TAG, "bus%u health: spi errors %lu, overflows %lu, TEC %d, REC %d, stall max %lu ms",
+        // "stall max" is since boot (a boot-time spike stays in it); "last minute" shows the running state.
+        ESP_LOGI(TAG, "bus%u health: spi errors %lu, overflows %lu, TEC %d, REC %d, stall max %lu ms, "
+                      "last minute %lu ms",
                  ctx->bus_id, (unsigned long)now.spi_errors, (unsigned long)ov,
                  ok ? (int)((trec >> 8) & 0xFF) : -1, ok ? (int)(trec & 0xFF) : -1,
-                 (unsigned long)(ctx->stall_max_boot_us / 1000));
+                 (unsigned long)(ctx->stall_max_boot_us / 1000), (unsigned long)(ctx->stall_max_min_us / 1000));
+        ctx->stall_max_min_us = 0;
     }
     ctx->stats_reported = now;
 }

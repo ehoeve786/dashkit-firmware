@@ -134,7 +134,8 @@ On this branch the comma 3X USB line `C,1,7f0,<hex>` is `COMMA_status`. `can_man
 2. **Stale `can_get` gates, still open here.** `wiper_off.c` trusts `DAS_control.DAS_accState` and `DAS_status.DAS_autopilotState` with no `can_msg_fresh`. `signal_off.c` extends the blink hold from a lamp `can_get` that never expires. Gear already checks freshness.
 3. **High-beam touch** (`auto_high_beam.c`, the `#117` path) sends only when `VCFRONT_lightingJuniper` (`0x3F5`) and `DAS_bodyControls` are younger than 1 s. A car that never sends that Juniper message takes the "lighting or body controls unavailable" skip.
 4. **README** on this branch: badge 0.3.1, wiper line says "lane assist" (the code gates on Autosteer or TACC), hardware table says SPI 10 MHz (the code is 16).
-5. A full image needs the `esp-idf` submodule and the ESP32-S3 toolchain. The README setup is macOS and Homebrew. Host tests are plain gcc.
+5. **USB log copy is lossy and starts late** (`usb_log.c`): nothing is copied until the C3X or a USB host is heard (≈400 ms), so boot and reset-reason lines never reach CANLens; a line is dropped silently when another task holds the lock or the USB TX buffer is full. A mid-drive reboot on 3da7b6c (2026-12-09) has no known reason because of this. Fix proposals in HANDOFF.md "First drive on 3da7b6c".
+6. A full image needs the `esp-idf` submodule and the ESP32-S3 toolchain. The README setup is macOS and Homebrew. Host tests are plain gcc.
 
 ## Conventions
 

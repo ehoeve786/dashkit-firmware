@@ -30,10 +30,33 @@ Build `V,Dec 9 2026 15:42:58` (no bus 1 to the comma + usb_link split + C3X tap 
 - can3 (DashKit bus 0 via dashkitd) in the comma CAN log: 848,221 frames, ≈2,400/s while the comma was up (the `M,` line says ≈2,440 fps on bus 0). Its only long gap is the comma's own 136 s pause (10:01:23–10:03:39; panda can0/can1/can2 have the same gap). That was the owner out of the car: DI_gear R→D→P at 10:01:04.7 (the comma went offroad at 10:01:04), driver door OPENED 10:01:14.0, gear SNA 10:01:17.6; back at 10:03:39.5 (door CLOSED, D). The same sequence ends the recording (P 10:06:48, door 10:06:55, SNA 10:06:57). Outside it: 6 gaps over 200 ms (panda can0: 7) and one of 2.5 s, which is the end of the recording, so it is complete. Read on the phone: PocketPilot `shell_exec` (shell user) can read CANLens's files where Termux can't; copy to a scratch folder, then `zstd -dc` in Termux. Re-checked 2026-12-09 23:10Z from the canlens-logs `recordings` release copy (`can-log-comma-2026-12-09-095852.log.zst`, asset 857676105, sha256 `0d9f9ea4…16c4`): the same 848,221 can3 frames, 16:58:52.7–17:07:02.2 UTC (09:58–10:07 MST), ≈2,460/s outside the pauses (1,733/s over the whole file). Gaps over 1 s: 5.6 s at 10:01:17.5 (gear SNA, owner leaving), the 136.4 s comma pause, 2.5 s at the end; 5 others between 0.2 and 1 s. Panda can0/can1/can2 pause at the same times, so these are the car and the comma, not the DashKit link.
 Next: watch a longer drive; leave the residual buffer-full drops unless they show up outside comma restarts.
 
+## Simplify status (authoritative, 2026-12-09 23:30Z)
+
+| Group / item | Repo | Status |
+|---|---|---|
+| Review pass | app | done `18686f6` (Home Assistant tap watcher, DashKit lookup, derivable state) |
+| Review pass | firmware | done `8d36b6d` (one BLE record writer, one frame-line parser, dead code) |
+| 1: comma presence from DASHKIT_comma, read state only when shown, CAN filter probe once | app | done `08ea47a` |
+| 1: DASHKIT_status module (comma bit), per-user diag switch, no packet for a full device | firmware | done `3da7b6c` |
+| 1 deferred: iOS copies the whole state on every packet (`bridge_decode_ble_packet` fills `BridgeCarState` each call) | app (iOS) | **open** (needs Xcode / iOS CI) |
+| 2(a) BLE packet parsing + id pre-filter in the C++ bridge (iOS gets the pre-filter) | app | done, PR #35 merged `c881785` |
+| 2(b) module that owns DASHKIT_status | firmware | done `3da7b6c` (same as group 1) |
+| 2(c) USB serial protocol out of can_manager (`usb_link.c`) | firmware | done `d071d3c`, merged `c0a16e0` |
+| 2(d) one CarState field table + Kotlin/Swift generator | app | done `cdaaf36`, merged `02c1d3a` |
+| 3: gate the C3X tap on a USB listener | firmware | done `ddb0403`, merged `c0a16e0` |
+| 3: NimBLE Service Changed instead of the build-id GATT check | firmware | **open** (risky; build-id check works) |
+| 3: one idle mechanism for automations and injector tasks | firmware | **open** |
+| 3: timer-callback SPI reads into the RX task | firmware | **open** (health lines show no impact) |
+| 3: Sport records in the bridge (so iOS gets them) | app (iOS) | **open** |
+| 3: iOS duplicates (`VehicleControl.payload`, finger-action helpers) | app (iOS) | **open** (needs Xcode) |
+| 3: upstream names (`subscribeWithRetry`, the "DashKit" constant) | app | left as is by design (review: leave) |
+
+None of the open ones was skipped by an owner decision; they were deferred as "leave unless something forces it" (group 3) or for lack of Xcode (iOS).
+
 ## Simplify groups 2 and 3 (numbering from the 2026-12-09 03:59Z session, relayed by the Dispatcher)
 Group 2, "fold into the upstream PR work": (a) BLE packet parsing into the shared C++ bridge, which also gives iOS the id pre-filter [app]; (b) a module that owns DASHKIT_status [firmware, done in group 1, 3da7b6c]; (c) the USB-serial protocol out of can_manager [firmware]; (d) one list of CarState fields [app; changes upstream's structure, so ask the maintainer first].
 Group 3, "leave unless something forces it": NimBLE Service Changed [firmware, risky; the build-id check works]; one idle mechanism for automations [firmware]; timer SPI reads into the RX task [firmware; health lines show no impact]; gate the C3X tap on a USB listener [firmware; low value]; Sport records in the bridge [app; iOS]; iOS duplicates [app; needs Xcode]; upstream names (subscribeWithRetry, the "DashKit" constant): leave.
-Owner asked 2026-12-09 to do groups 2 and 3. Done so far: 2(c) on `refactor/usb-link`: `usb_link.c` takes the protocol, lanes task, USB update and metrics; can_manager.c 503 → 188 lines; behaviour unchanged except the log tag of the USB update lines (`usb_link:` instead of `can_mgr:`). Local build and CAN host tests pass. Group 3 "gate the C3X tap": done in the same branch (the chassis frames the comma always gets are queued only while `usb_link_listener()`; nobody reading means they were written and dropped). Not merged.
+Owner asked 2026-12-09 to do groups 2 and 3. Done so far: 2(c) on `refactor/usb-link`: `usb_link.c` takes the protocol, lanes task, USB update and metrics; can_manager.c 503 → 188 lines; behaviour unchanged except the log tag of the USB update lines (`usb_link:` instead of `can_mgr:`). Local build and CAN host tests pass. Group 3 "gate the C3X tap": done in the same branch (the chassis frames the comma always gets are queued only while `usb_link_listener()`; nobody reading means they were written and dropped). Merged into daily as `c0a16e0` and on the car since then.
 
 ## Comma-side check (2026-12-09 15:30Z, read-only over SecureRemote `C3X`)
 - `dashkitd` (`/data/tools/dashkitd.py`, started by IQ.Pilot `process_config.py` as `NativeProcess("dashkitd", "/data/tools", …)`): the reader is a forked Python process at nice 0 (the main loop sets nice 10 for itself only). It `select`s on the port, `os.read`s up to 64 KB, regex-parses the lines and, while CANLens has a TCP client on 62401, sends `L,1` once a second.

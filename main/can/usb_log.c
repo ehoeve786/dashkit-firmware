@@ -1,5 +1,5 @@
 #include "usb_log.h"
-#include "can_manager.h"
+#include "usb_link.h"
 #include "driver/usb_serial_jtag.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -28,7 +28,7 @@ static void put(const char *buf, int len)
 static int log_hook(const char *fmt, va_list args)
 {
     // a copy for whoever reads the USB port (comma 3X, app), as whole lines: the frame lines come between them
-    if (can_manager_usb_listener()) {
+    if (usb_link_listener()) {
         // Wait a little for another task's line (a log from within this hook, by the holder itself, skips at once).
         bool mine = xSemaphoreGetMutexHolder(s_lock) == xTaskGetCurrentTaskHandle();
         if (!mine && xSemaphoreTake(s_lock, pdMS_TO_TICKS(LOCK_WAIT_MS)) == pdTRUE) {

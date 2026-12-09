@@ -32,7 +32,10 @@ void can_diag_set(uint8_t who, bool on)
 {
     uint8_t was = on ? __atomic_fetch_or(&s_who, who, __ATOMIC_RELAXED) : __atomic_fetch_and(&s_who, (uint8_t)~who, __ATOMIC_RELAXED);
     uint8_t now = on ? (uint8_t)(was | who) : (uint8_t)(was & ~who);
-    if (!was != !now) ESP_LOGI(TAG, "diagnostic records %s", now ? "on" : "off");
+    if ((was ^ now) & who) {
+        ESP_LOGI(TAG, "diagnostic records %s (%s switched %s)", now ? "on" : "off",
+                 who == CAN_DIAG_BY_APP ? "app" : who == CAN_DIAG_BY_USB ? "usb" : "?", on ? "on" : "off");
+    }
     if (!on) return;
 
     uint8_t d[8] = {0};

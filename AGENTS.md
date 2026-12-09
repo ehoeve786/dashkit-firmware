@@ -48,7 +48,7 @@ ESP-IDF component: client side of Tesla vehicle-command.
 
 Firmware component. `CMakeLists.txt` lists sources and, when `tools/.venv` exists, regenerates the DBC tables during `idf.py build`. `Kconfig.projbuild` is the DashKit menu (`DASHKIT_TESLA_BLE`, `DASHKIT_BTHOME`, allowed button addresses).
 
-- `main.c` — `app_main`: NVS, LED, both CAN controllers, automations, BLE server, the CAN-to-BLE path, and the OTA mark-valid timer.
+- `main.c` — `app_main`: NVS, LED, both CAN controllers, automations, BLE server, the CAN-to-BLE path, and the OTA mark-valid timer. The boot line `boot: reset=N (name) prev_uptime=…s|lost …` is logged at boot and again when a USB reader appears; `prev_uptime` is the last run's uptime (saved every 10 s in RTC no-init memory): a number after a crash, watchdog or software reset, `lost` after a power loss.
 - `board.h` — pins and clocks. Both MCP2518FDs share SPI2 at 16 MHz, 40 MHz crystals. LED on GPIO 39/40/41.
 - `led.c`, `led.h` — RGB LED, active low.
 - `firmware_update.c`, `firmware_update.h` — write an image into the other OTA slot. USB updates call this; BLE OTA uses the same idea.
@@ -60,9 +60,9 @@ Firmware component. `CMakeLists.txt` lists sources and, when `tools/.venv` exist
 - `mcp251xfd_stream.c`, `mcp251xfd_stream.h` — receive and transmit core, plain C with no FreeRTOS, so the host test can run it against a chip model.
 - `can_manager.c`, `can_manager.h` — RX queue, automations, vehicle control, and the USB serial link to a comma 3X or the CanPilot app. `can_manager_inject` goes through the app filter. `can_manager_inject_unfiltered` is for diagnostic records only.
 - `can_filter.c`, `can_filter.h` — one whitelist per connected device (up to 8 slots). A device that wrote no list gets the `used_messages.txt` forward set. `can_filter_should_forward` is the union. `CAN_FILTER_ADDR_ALL` means every frame of a bus.
-- `can_diag.c`, `can_diag.h` — app CAN-log records (extended ids `0x1DA5xxxx`, bus flag `CAN_DIAG_BUS_FLAG`). They ride the stream and are never sent on a vehicle bus.
+- `can_diag.c`, `can_diag.h` — app CAN-log records (extended ids `0x1DA5xxxx`, bus flag `CAN_DIAG_BUS_FLAG`). They ride the stream and are never sent on a vehicle bus. On while the app's or the USB host's bit is set; each switch logs `diagnostic records on|off (app|usb switched on|off)`.
 - `host_tx.c`, `host_tx.h` — frames the USB host asks to transmit (`X,1` to arm, `T,<bus>,<id>,<hex>`). An id the car also sends goes out only just after the car's own frame. Host-tested. The receive path calls `host_tx_saw` only while `host_tx_watching()`, so an unarmed link costs no clock read per frame.
-- `usb_log.c`, `usb_log.h` — firmware log copied to USB as `G,` / `g,` lines.
+- `usb_log.c`, `usb_log.h` — firmware log copied to USB as `G,` / `g,` lines while the comma 3X or a USB host reads. Lines it cannot copy (another task logging, USB buffer full) are counted and reported as `G,usb_log: N log lines lost` before the next line. `usb_log_set_banner` registers what to log again whenever a reader appears (`main.c`: the boot line), run on the esp_timer task because the lanes task has a 3 KB stack.
 - `dbc/dbc.c`, `dbc/dbc.h` — signal cache: `can_get`, `can_msg_fresh`, `can_send`, `can_send_live`, and the beside-the-car follow helper.
 - `dbc/dbc_generated.c`, `dbc/dbc_generated.h` — committed tables from the whitelist.
 
@@ -134,7 +134,7 @@ On this branch the comma 3X USB line `C,1,7f0,<hex>` is `COMMA_status`. `can_man
 2. **Stale `can_get` gates, still open here.** `wiper_off.c` trusts `DAS_control.DAS_accState` and `DAS_status.DAS_autopilotState` with no `can_msg_fresh`. `signal_off.c` extends the blink hold from a lamp `can_get` that never expires. Gear already checks freshness.
 3. **High-beam touch** (`auto_high_beam.c`, the `#117` path) sends only when `VCFRONT_lightingJuniper` (`0x3F5`) and `DAS_bodyControls` are younger than 1 s. A car that never sends that Juniper message takes the "lighting or body controls unavailable" skip.
 4. **README** on this branch: badge 0.3.1, wiper line says "lane assist" (the code gates on Autosteer or TACC), hardware table says SPI 10 MHz (the code is 16).
-5. **USB log copy is lossy and starts late** (`usb_log.c`): nothing is copied until the C3X or a USB host is heard (≈400 ms), so boot and reset-reason lines never reach CANLens; a line is dropped silently when another task holds the lock or the USB TX buffer is full. A mid-drive reboot on 3da7b6c (2026-12-09) has no known reason because of this. Fix proposals in HANDOFF.md "First drive on 3da7b6c".
+5. **USB log copy was lossy and started late** (`usb_log.c`): fixed on `fix/usb-log-boot-and-drops` (boot line resent to a new reader with `prev_uptime`, lost lines counted), not yet on daily or car-tested. Background: a mid-drive reboot on 3da7b6c (2026-12-09) has no known reason because the boot line never reached CANLens.
 6. A full image needs the `esp-idf` submodule and the ESP32-S3 toolchain. The README setup is macOS and Homebrew. Host tests are plain gcc.
 
 ## Conventions

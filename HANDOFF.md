@@ -2,9 +2,12 @@
 
 For the next agent or model picking this up with no history.
 
-Last updated: 2026-12-09 14:00Z. Times are UTC (YYYY-MM-DD HH:MMZ), taken from GitHub; "≈" marks times taken from session logs or relayed by the Dispatcher.
+Last updated: 2026-12-09 14:30Z. Times are UTC (YYYY-MM-DD HH:MMZ), taken from GitHub; "≈" marks times taken from session logs or relayed by the Dispatcher.
 
 Read `AGENTS.md` too: it describes the code layout. It was written on `wifi-stream`, the branch the DashKit ran until 2026-12-07.
+
+## fix/usb-log-boot-and-drops (2026-12-09, owner OK to fix; not on daily, not flashed)
+Fixes (a)–(c) from "First drive on 3da7b6c". (a) `main.c`: boot line now `boot: reset=N (name) prev_uptime=<s>|lost … V=…, <ms> ms ago`, logged at boot and again on the esp_timer task each time the comma or a USB host is first heard (`usb_log_set_banner`, triggered from the lanes loop's 100 ms block). `prev_uptime` is saved every 10 s in RTC no-init memory: a number after a panic, watchdog or software reset, `lost` after a power loss. (b) `usb_log.c`: a line not copied because the lock was busy or the USB buffer was full is counted; `G,usb_log: N log lines lost` precedes the next line. (c) `can_diag.c`: `diagnostic records on|off (app|usb switched on|off)` on every switch change. Local `idf.py build` OK (0xad630 bytes), CAN host tests pass. On car: the first `boot:` line in a CANLens log names the reset reason; after the next unexplained reboot, read `reset=` and `prev_uptime`.
 
 ## First drive on 3da7b6c (2026-12-09 05:55–06:55 MST, CANLens `dashkit-log-2026-12-09-055548.log`, read by the Dispatcher)
 Passes: every Stream minute 0 failed/0 lost (msys 72/72), bus health 0 errors (stall max ≤15 ms), no TX 0x334 after any STOP, both phones re-encrypt in <0.5 s after the reboot. Comma badge checks (2–3) need the owner's eyes: the DashKit log has no comma lines.

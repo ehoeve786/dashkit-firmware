@@ -11,6 +11,7 @@
 #include "mcp251xfd.h"
 #include "firmware_update.h"
 #include "dashkit_status.h"
+#include "usb_log.h"
 #include "board.h"
 #include "esp_system.h"
 #include "esp_app_desc.h"
@@ -233,6 +234,8 @@ static void lanes_task(void *arg)
             // The app is there: it also gets the diagnostic records, as "D" lines.
             s_host_armed = host_tx_armed((uint32_t)(now / 1000));
             s_host_usb = last_u && now - last_u < 2000000;
+            static bool listener;   // a reader came (back): it gets the boot line it missed
+            if (can_manager_usb_listener() != listener && (listener = !listener)) usb_log_listener_up();
             bool up = s_host_all || s_host_armed;
             if (up != s_host_up) can_diag_set(CAN_DIAG_BY_USB, up);
             s_host_up = up;

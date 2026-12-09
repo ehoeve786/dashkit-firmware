@@ -26,9 +26,11 @@
 #include "esp_ota_ops.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "esp_attr.h"
 #include "nvs_flash.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include <stdio.h>
 #include <string.h>
 
 #if !defined(CONFIG_BT_NIMBLE_NVS_PERSIST) || (CONFIG_BT_NIMBLE_NVS_PERSIST != 1)
@@ -67,17 +69,73 @@ static const char *ota_state_name(const esp_partition_t *p)
     }
 }
 
+static const char *reset_name(esp_reset_reason_t r)
+{
+    switch (r) {
+    case ESP_RST_POWERON:   return "poweron";
+    case ESP_RST_EXT:       return "ext";
+    case ESP_RST_SW:        return "sw";
+    case ESP_RST_PANIC:     return "panic";
+    case ESP_RST_INT_WDT:   return "int_wdt";
+    case ESP_RST_TASK_WDT:  return "task_wdt";
+    case ESP_RST_WDT:       return "wdt";
+    case ESP_RST_DEEPSLEEP: return "deepsleep";
+    case ESP_RST_BROWNOUT:  return "brownout";
+    case ESP_RST_SDIO:      return "sdio";
+    case ESP_RST_USB:       return "usb";
+    case ESP_RST_JTAG:      return "jtag";
+    case ESP_RST_EFUSE:     return "efuse";
+    case ESP_RST_PWR_GLITCH: return "pwr_glitch";
+    case ESP_RST_CPU_LOCKUP: return "cpu_lockup";
+    default:                return "unknown";
+    }
+}
+
+// Uptime of the run before this boot. RTC no-init memory keeps it through a panic, a watchdog or a software reset;
+// a power loss clears it (the magic no longer matches), so "prev_uptime=lost" means the power went.
+#define UPTIME_MAGIC        0xDA5C0DE5u
+#define UPTIME_SAVE_MS      10000   // so prev_uptime is at most this much short
+static RTC_NOINIT_ATTR uint32_t s_rtc_magic;
+static RTC_NOINIT_ATTR uint32_t s_rtc_uptime_s;
+static uint32_t s_prev_uptime_s;    // UINT32_MAX: lost
+static int64_t  s_boot_us;          // when this run's boot line was first logged
+
+static void uptime_save_cb(void *arg)
+{
+    (void)arg;
+    s_rtc_uptime_s = (uint32_t)(esp_timer_get_time() / 1000000);
+}
+
+static void uptime_init(void)
+{
+    s_prev_uptime_s = s_rtc_magic == UPTIME_MAGIC ? s_rtc_uptime_s : UINT32_MAX;
+    s_rtc_uptime_s = 0;
+    s_rtc_magic = UPTIME_MAGIC;
+    const esp_timer_create_args_t args = { .callback = uptime_save_cb, .name = "uptime_save" };
+    esp_timer_handle_t t;
+    if (esp_timer_create(&args, &t) != ESP_OK || esp_timer_start_periodic(t, UPTIME_SAVE_MS * 1000ULL) != ESP_OK) {
+        ESP_LOGE(TAG, "uptime save timer failed");
+    }
+}
+
 // Which slot runs and in what state, and whether the bootloader went back from an update ("last_invalid"): the
 // bootloader's own messages and any panic go to the UART, so this line is what a host on USB sees of an update.
+// Logged at boot and again each time a USB reader appears (usb_log_set_banner): at boot nobody reads it yet.
 static void log_boot_slots(void)
 {
     const esp_partition_t *running = esp_ota_get_running_partition();
     const esp_partition_t *boot = esp_ota_get_boot_partition();
     const esp_partition_t *invalid = esp_ota_get_last_invalid_partition();
     const esp_app_desc_t *app = esp_app_get_description();
-    ESP_LOGI(TAG, "boot: reset=%d running=%s state=%s boot=%s last_invalid=%s V=%s %s",
-             (int)esp_reset_reason(), running ? running->label : "?", ota_state_name(running),
-             boot ? boot->label : "?", invalid ? invalid->label : "none", app->date, app->time);
+    esp_reset_reason_t r = esp_reset_reason();
+    char prev[16] = "lost";
+    if (s_prev_uptime_s != UINT32_MAX) snprintf(prev, sizeof(prev), "%lus", (unsigned long)s_prev_uptime_s);
+    if (!s_boot_us) s_boot_us = esp_timer_get_time();
+    ESP_LOGI(TAG, "boot: reset=%d (%s) prev_uptime=%s running=%s state=%s boot=%s last_invalid=%s V=%s %s, "
+             "%lu ms ago",
+             (int)r, reset_name(r), prev, running ? running->label : "?", ota_state_name(running),
+             boot ? boot->label : "?", invalid ? invalid->label : "none", app->date, app->time,
+             (unsigned long)((esp_timer_get_time() - s_boot_us) / 1000));
 }
 
 static void mark_app_valid_cb(void *arg)
@@ -199,9 +257,11 @@ void app_main(void)
 
     // First, so the log on USB has the whole boot
     usb_log_init();
+    uptime_init();
     ESP_LOGI(TAG, "DashKit firmware starting... (reset reason=%d)",
              (int)esp_reset_reason());
     log_boot_slots();
+    usb_log_set_banner(log_boot_slots);
 
     ESP_ERROR_CHECK(led_init());
     led_set_color(LED_COLOR_BLUE);

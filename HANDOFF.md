@@ -2,9 +2,16 @@
 
 For the next agent or model picking this up with no history.
 
-Last updated: 2026-12-09 15:00Z (car check of 75da555 15:00Z). Times are UTC (YYYY-MM-DD HH:MMZ), taken from GitHub; "≈" marks times taken from session logs or relayed by the Dispatcher.
+Last updated: 2026-12-09 15:20Z. Times are UTC (YYYY-MM-DD HH:MMZ), taken from GitHub; "≈" marks times taken from session logs or relayed by the Dispatcher.
 
 Read `AGENTS.md` too: it describes the code layout. It was written on `wifi-stream`, the branch the DashKit ran until 2026-12-07.
+
+## 7bbbc4b on the car (2026-12-09 08:08–08:10 MST, `can-log-comma-2026-12-09-080827`, ≈2 min, read by the Dispatcher)
+- Boot line OK: `reset=3 (sw) prev_uptime=1040s running=ota_1 state=valid … V=Dec 9 2026 15:05:46`.
+- Heap: free 78 KB, lowest 74 KB, largest block 31 KB (as predicted; plenty).
+- Health clean (bus0 2/2 ms, bus1 1/1 ms); Stream 0 failed/0 lost.
+- **The 16 KB buffer did not stop the losses:** 3 `1 log lines lost (0 busy, 1 buffer full)` in 2 min, at times that are not on the minute. And the comma frame-line write drops (`s_c3x_wdrop`, the 10th field of the `M,` line) were 65 at about 2.5 min uptime (earlier logs: 0/16/45). So the USB TX buffer fills up whatever its size: the reader on the comma (dashkitd) stops reading for a while. ≈9 KB/s of frame lines means a 16 KB buffer only fills if the reader pauses for about 1.5–2 s. The fix belongs on the comma side (why dashkitd pauses), not in more DashKit RAM. Frame-line drops matter more than log lines: those are the chassis frames the C3X can't see itself. Open: whether to keep 16 KB (harmless, lowest heap 74 KB) or go back to 8 KB; and look at the comma's own log for CPU/IO stalls at 08:08:56, 08:09:31, 08:09:47.
+- CANLens uploads to the canlens-logs `recordings` release stopped after 071700 (release last updated 14:17Z, 255 assets); 073455, 075042, 080827 are on the phone only (each folder still holds its 3 files). The phone has had no Wi-Fi since (mobile data plus its hotspot for the comma), so they are most likely waiting for Wi-Fi; check again once the phone is home.
 
 ## 75da555 on the car (2026-12-09 07:50–07:56 MST, `can-log-comma-2026-12-09-075042`, read by the Dispatcher)
 - Line 1 `diagnostic records on (usb switched on)`, line 2 `boot: reset=3 (sw) prev_uptime=970s running=ota_0 state=valid … V=Dec 9 2026 14:47:28, 19205 ms ago`: OTA restart, no rollback.

@@ -148,4 +148,4 @@ Update this file, on `wifi-stream` only, in the same commit as any change on thi
 Short commit subjects. PR body, when there is a PR: the bug, the fix, and how it was tested. Say when the check was host-only. Leave shared branches un-rewritten.
 
 ## Upstream-ready branch (planned)
-See HANDOFF.md "Upstream-ready Bluetooth speedup". Branches `upstream/bluetooth-speedup` are built from upstream `main` by hand-porting per topic; do not cherry-pick fork-only work (op queue, 0x4F/0x52, per-device stream). Fork only; upstream PRs need the owner's explicit OK.
+See HANDOFF.md "Upstream-ready Bluetooth speedup". On hold since 2026-12-09 (owner): no rebase, no upstream PR. Branches `upstream/bluetooth-speedup` are built from upstream `main` by hand-porting per topic; do not cherry-pick fork-only work (op queue, 0x4F/0x52, per-device stream). Fork only; upstream PRs need the owner's explicit OK.

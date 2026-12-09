@@ -162,6 +162,8 @@ Fork `main` = upstream `main` f3ed035 (#128 send beside car, #129 readonly bucke
 
 ## Upstream-ready Bluetooth speedup (plan, 2026-12-07; awaiting owner OK, nothing created yet)
 
+**On hold (owner, 2026-12-09, via the Dispatcher):** leave this waiting as it is: no rebase, no upstream PR for now. No `upstream/bluetooth-speedup` branch exists in either fork (checked 2026-12-09).
+
 Upstream: softwiredtech/dashpilot `main` (7a3bf23, 2026-12-03; this fork is 237 commits ahead, 0 behind) and softwiredtech/dashkit-firmware `main` (f3ed035, 2026-12-07; this fork is 115 ahead, 2 behind). The speedup files differ heavily from upstream (`DashKitBleManager.kt` +521/−102, `ble_server.c` +435/−56; `ble_stream.c`, `DashKitLinkService`, the background session and the GATT op queue don't exist upstream). So the branches are **re-implemented by hand on upstream main**, not cherry-picked, one squashed commit per topic.
 
 **Firmware branch `upstream/bluetooth-speedup` (from upstream main):**

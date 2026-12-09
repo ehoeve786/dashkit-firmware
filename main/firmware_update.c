@@ -5,7 +5,7 @@
 
 static const char *TAG = "fw_update";
 
-const char *firmware_update(unsigned long size, const char *first, int first_size, firmware_read_t read, void *context)
+const char *firmware_update(unsigned long size, firmware_read_t read)
 {
     static char chunk[1024];
     esp_ota_handle_t handle = 0;
@@ -15,10 +15,9 @@ const char *firmware_update(unsigned long size, const char *first, int first_siz
     ESP_LOGI(TAG, "begin: %lu bytes into %s", size, slot->label);
     if (esp_ota_begin(slot, size, &handle) != ESP_OK) return "can't start the update";
     const char *why = NULL;
-    unsigned long got = first_size > 0 ? first_size : 0;
-    if (got > size || (got && esp_ota_write(handle, first, got) != ESP_OK)) why = "write failed";
+    unsigned long got = 0;
     while (!why && got < size) {
-        int r = read(context, chunk, size - got < sizeof(chunk) ? (int)(size - got) : (int)sizeof(chunk));
+        int r = read(chunk, size - got < sizeof(chunk) ? (int)(size - got) : (int)sizeof(chunk));
         if (r <= 0) why = "the upload stopped";
         else if (esp_ota_write(handle, chunk, r) != ESP_OK) why = "write failed";
         else got += r;

@@ -39,6 +39,9 @@ typedef struct {
 // ("X,0", "X,1", "T,<bus>,<id hex>,<data hex>"), whatever became of it.
 bool host_tx_line(const char *line, uint32_t now_ms);
 
+// Parses "<kind>,<bus>,<id hex>,<data hex>" (whole line, up to 8 data bytes). False if malformed.
+bool host_frame_parse(const char *line, char kind, unsigned *bus, unsigned long *id, can_frame_t *frame);
+
 // True while the host has transmitting armed.
 bool host_tx_armed(uint32_t now_ms);
 

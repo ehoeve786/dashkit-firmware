@@ -83,6 +83,19 @@ static int hex_digit(char c)
     return c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
 }
 
+bool host_frame_parse(const char *line, char kind, unsigned *bus, unsigned long *id, can_frame_t *frame)
+{
+    char k, hex[17];
+    int n = -1;
+    if (sscanf(line, "%c,%u,%lx,%16[0-9a-fA-F]%n", &k, bus, id, hex, &n) != 4 || k != kind ||
+        n != (int)strlen(line) || strlen(hex) % 2) return false;
+    memset(frame, 0, sizeof(*frame));
+    frame->id = *id;
+    frame->dlc = (uint8_t)(strlen(hex) / 2);
+    for (int b = 0; b < frame->dlc; b++) frame->data[b] = (uint8_t)(hex_digit(hex[2 * b]) << 4 | hex_digit(hex[2 * b + 1]));
+    return true;
+}
+
 bool host_tx_line(const char *line, uint32_t now_ms)
 {
     if (!strcmp(line, "X,1")) { arm(now_ms); return true; }
@@ -91,11 +104,8 @@ bool host_tx_line(const char *line, uint32_t now_ms)
 
     unsigned bus;
     unsigned long id;
-    char hex[17];
-    int n = -1;
-    size_t len = strlen(line);
-    if (sscanf(line, "T,%u,%lx,%16[0-9a-fA-F]%n", &bus, &id, hex, &n) != 3 || n != (int)len ||
-        bus >= BUSES || id >= IDS || strlen(hex) % 2 ||
+    can_frame_t frame;
+    if (!host_frame_parse(line, 'T', &bus, &id, &frame) || bus >= BUSES || id >= IDS ||
         !host_tx_armed(now_ms) || now_ms - s_armed_at_ms < HOST_TX_WATCH_MS) {
         s_stats.refused++;
         return true;
@@ -104,9 +114,7 @@ bool host_tx_line(const char *line, uint32_t now_ms)
         pending_t *p = &s_pending[i];
         if (p->used) continue;
         memset(p, 0, sizeof(*p));
-        p->frame.id = id;
-        p->frame.dlc = (uint8_t)(strlen(hex) / 2);
-        for (int b = 0; b < p->frame.dlc; b++) p->frame.data[b] = (uint8_t)(hex_digit(hex[2 * b]) << 4 | hex_digit(hex[2 * b + 1]));
+        p->frame = frame;
         p->bus = (uint8_t)bus;
         p->queued_ms = now_ms;
         p->used = true;

@@ -10,6 +10,7 @@
 #include "dbc.h"
 #include "mcp251xfd.h"
 #include "firmware_update.h"
+#include "board.h"
 #include "esp_system.h"
 #include "esp_app_desc.h"
 #include "driver/usb_serial_jtag.h"
@@ -101,22 +102,14 @@ static volatile uint8_t s_bus_err[2][3];   // TEC, REC, flags of the last CAN_DI
 static volatile bool    s_bus_err_seen[2];
 static int metrics_now(char *out, size_t size);
 
-static bool c3x_line(char *in, int len)
+static bool c3x_line(const char *in)
 {
     unsigned bus;
     unsigned long id;
-    char hex[17];
-    int n = -1;
-    if (len && in[len - 1] == '\r') in[--len] = 0;
-    if (sscanf(in, "C,%u,%lx,%16[0-9a-fA-F]%n", &bus, &id, hex, &n) != 3 || n != len || id > 0x7FF ||
+    can_tagged_frame_t t = { 0 };
+    if (!host_frame_parse(in, 'C', &bus, &id, &t.frame) || id > 0x7FF ||
         !((bus == 1 && id == COMMA_ID) || bus == 2 || bus == 3)) return false;
-    int hl = strlen(hex);
-    if (hl % 2) return false;
-    can_tagged_frame_t t = { .bus_id = bus, .frame = { .id = id, .dlc = hl / 2 } };
-    for (int i = 0; i < hl / 2; i++) {
-        char h[3] = { hex[2 * i], hex[2 * i + 1], 0 };
-        t.frame.data[i] = strtoul(h, NULL, 16);
-    }
+    t.bus_id = bus;
     can_manager_inject(&t);
     return bus == 1;
 }
@@ -148,9 +141,8 @@ static int a_line(char *o, const c3x_frame_t *f)
 #define USB_CHUNK 512
 static int s_usb_taken;
 
-static int usb_read(void *context, char *buf, int max)
+static int usb_read(char *buf, int max)
 {
-    (void)context;
     if (s_usb_taken >= USB_CHUNK) { usb_serial_jtag_write_bytes("K\n", 2, pdMS_TO_TICKS(500)); s_usb_taken = 0; }
     if (max > USB_CHUNK - s_usb_taken) max = USB_CHUNK - s_usb_taken;
     int r = usb_serial_jtag_read_bytes(buf, max, pdMS_TO_TICKS(10000));
@@ -171,19 +163,18 @@ typedef struct {
 static void usb_update_task(void *arg)
 {
     usb_update_job_t *job = arg;
-    job->why = firmware_update(job->size, NULL, 0, usb_read, NULL);
+    job->why = firmware_update(job->size, usb_read);
     ESP_LOGI(TAG, "USB update: %u bytes of stack to spare", (unsigned)uxTaskGetStackHighWaterMark(NULL));
     xTaskNotifyGive(job->waiter);
     vTaskDelete(NULL);
 }
 
 /** "O,<size>" on USB, then the image in chunks (see usb_read): no key, a cable is in reach already. */
-static void usb_flash(const char *line, const char *first, int first_size)
+static void usb_flash(const char *line)
 {
     char answer[64];
     usb_update_job_t job = { .size = 0, .why = "no size", .waiter = xTaskGetCurrentTaskHandle() };
     s_usb_taken = USB_CHUNK;   // the first read asks for the first chunk; bytes after the line are not the image
-    (void)first; (void)first_size;
     if (sscanf(line, "O,%lu", &job.size) == 1) {
         if (xTaskCreate(usb_update_task, "usb_update", USB_UPDATE_STACK, &job, 2, NULL) == pdPASS) {
             ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
@@ -217,18 +208,17 @@ static void lanes_task(void *arg)
                 in[il] = 0;
                 uint32_t line_ms = (uint32_t)(esp_timer_get_time() / 1000);
                 if (il && in[il - 1] == '\r') in[--il] = 0;
-                if (in[0] == 'O' && in[1] == ',') { usb_flash(in, b + i + 1, r - i - 1); il = 0; break; }
+                if (in[0] == 'O' && in[1] == ',') { usb_flash(in); il = 0; break; }
                 if (!strcmp(in, "L,1")) last_u = last_l = esp_timer_get_time();
                 else if (!strcmp(in, "L,0")) last_l = 0;
                 else if (host_tx_line(in, line_ms)) last_u = esp_timer_get_time();
-                else if (c3x_line(in, il)) { last_c = esp_timer_get_time(); s_c3x_up = true; }
+                else if (c3x_line(in)) { last_c = esp_timer_get_time(); s_c3x_up = true; }
                 il = 0;
             }
         }
         int64_t now = esp_timer_get_time();
         if (last_c && now - last_c > 2000000) {
-            char z[] = "C,1,7f0,0000000000000000";
-            c3x_line(z, sizeof(z) - 1);
+            c3x_line("C,1,7f0,0000000000000000");
             last_c = 0;
             s_c3x_up = false;
         }
@@ -426,6 +416,14 @@ esp_err_t can_manager_send(uint8_t bus_id, const can_frame_t *frame)
     return ESP_ERR_NOT_FOUND;
 }
 
+// Queues a copy stamped with the current time, as if it had just been received.
+static esp_err_t enqueue_stamped(const can_tagged_frame_t *frame)
+{
+    can_tagged_frame_t stamped = *frame;
+    stamped.timestamp_us = (uint32_t)esp_timer_get_time();
+    return xQueueSend(s_rx_queue, &stamped, 0) == pdTRUE ? ESP_OK : ESP_ERR_NO_MEM;
+}
+
 esp_err_t can_manager_inject_unfiltered(const can_tagged_frame_t *frame)
 {
     if (!s_rx_queue) return ESP_ERR_INVALID_STATE;
@@ -435,9 +433,7 @@ esp_err_t can_manager_inject_unfiltered(const can_tagged_frame_t *frame)
         s_bus_err_seen[bus] = true;
     }
     if (s_host_usb && (frame->bus_id & CAN_DIAG_BUS_FLAG)) c3x_queue(frame);   // diagnostic records, to the app on USB too
-    can_tagged_frame_t stamped = *frame;
-    stamped.timestamp_us = (uint32_t)esp_timer_get_time();
-    return xQueueSend(s_rx_queue, &stamped, 0) == pdTRUE ? ESP_OK : ESP_ERR_NO_MEM;
+    return enqueue_stamped(frame);
 }
 
 esp_err_t can_manager_inject(const can_tagged_frame_t *frame)
@@ -446,12 +442,7 @@ esp_err_t can_manager_inject(const can_tagged_frame_t *frame)
     if (!can_filter_should_forward(frame->bus_id, frame->frame.id)) {
         return ESP_OK;  // Silently dropped by filter
     }
-    can_tagged_frame_t stamped = *frame;
-    stamped.timestamp_us = (uint32_t)esp_timer_get_time();
-    if (xQueueSend(s_rx_queue, &stamped, 0) == pdTRUE) {
-        return ESP_OK;
-    }
-    return ESP_ERR_NO_MEM;
+    return enqueue_stamped(frame);
 }
 
 bool can_manager_host_line(const char *line)
@@ -490,7 +481,7 @@ static int metrics_now(char *out, size_t size)
         uint32_t idle = ulTaskGetIdleRunTimeCounterForCore(i), frames = s_bus_frames[i], bits = s_bus_bits[i];
         uint64_t idle_us = idle - was_idle[i];  // the run-time counter counts microseconds
         busy[i] = idle_us >= us ? 0 : 100 - (unsigned)(idle_us * 100 / us);
-        load[i] = (unsigned)((uint64_t)(bits - was_bits[i]) * 100 * 1000000 / (500000 * us));
+        load[i] = (unsigned)((uint64_t)(bits - was_bits[i]) * 100 * 1000000 / ((uint64_t)CAN_NOMINAL_BITRATE * us));
         fps[i] = (unsigned)((uint64_t)(frames - was_frames[i]) * 1000000 / us);
         was_idle[i] = idle; was_frames[i] = frames; was_bits[i] = bits;
     }

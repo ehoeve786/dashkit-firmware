@@ -111,6 +111,17 @@ int main(void)
     host_tx_result(false);
     CHECK(stats->refused == refused + 2);
 
+    // The frame-line parser (also used for the C3X's "C" lines).
+    unsigned bus;
+    unsigned long id;
+    can_frame_t f;
+    CHECK(host_frame_parse("C,2,3e9,0aFf", 'C', &bus, &id, &f) && bus == 2 && id == 0x3E9 && f.dlc == 2 &&
+          f.data[0] == 0x0A && f.data[1] == 0xFF);
+    CHECK(!host_frame_parse("C,1,7f0,", 'C', &bus, &id, &f));             // no data
+    CHECK(!host_frame_parse("C,1,7f0,abc", 'C', &bus, &id, &f));          // odd length
+    CHECK(!host_frame_parse("C,1,7f0,00 ", 'C', &bus, &id, &f));          // trailing text
+    CHECK(!host_frame_parse("T,1,7f0,00", 'C', &bus, &id, &f));           // other kind
+
     printf(s_failed ? "host_tx: %d checks FAILED\n" : "host_tx: all checks passed\n", s_failed);
     return s_failed != 0;
 }

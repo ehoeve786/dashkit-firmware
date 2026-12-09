@@ -21,11 +21,11 @@ typedef struct {
 // Create an MCP251xFD CAN interface. Caller owns the returned pointer.
 can_interface_t *mcp251xfd_create(const mcp251xfd_config_t *config);
 
-// Destroy and free resources
 // Test builds: emit the receive statistics of every started bus now.
 void mcp251xfd_report_now(void);
 
 // RX FIFO overflow events on that bus since boot (each lost at least one frame); 0 for a bus not started.
 uint32_t mcp251xfd_rx_overflows(uint8_t bus);
 
+// Destroy and free resources
 void mcp251xfd_destroy(can_interface_t *iface);

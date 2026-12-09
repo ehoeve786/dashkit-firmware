@@ -101,7 +101,7 @@ typedef enum {
     // Not 0x4F: that is the BLE read-only role (upstream PR #87).
     VC_CMD_SIGNAL_OFF_ENABLE = 0x53,
 
-    // --- Compact CAN packets (see ble_stream_build) ---
+    // --- Compact CAN packets (see ble_stream.h) ---
     // Handled in the BLE layer, per connection, never queued: [0x52][1=on, 0=off]
     // (a zero high byte may follow). Not persisted; a reconnecting device starts
     // with the original format.

@@ -2,9 +2,21 @@
 
 For the next agent or model picking this up with no history.
 
-Last updated: 2026-12-07 17:30Z. Times are UTC (YYYY-MM-DD HH:MMZ), taken from GitHub; "≈" marks times taken from session logs or relayed by the Dispatcher.
+Last updated: 2026-12-09 14:00Z. Times are UTC (YYYY-MM-DD HH:MMZ), taken from GitHub; "≈" marks times taken from session logs or relayed by the Dispatcher.
 
 Read `AGENTS.md` too: it describes the code layout. It was written on `wifi-stream`, the branch the DashKit ran until 2026-12-07.
+
+## In-car checklist: firmware 3da7b6c + DashPilot 08ea47a (installed ≈2026-12-09 13:50Z, not yet checked)
+New on the device since 36429f8: encrypt-on-connect, build id service, control write-no-rsp, bus health line, kick-down release fix, simplify, DASHKIT_status comma bit. Record with CANLens so the full log lands in `dashkit-log-<time>.log`.
+1. Boot: `boot: reset=… running=ota_X state=… V=Dec  9 2026 …` (the date of the installed build). After 10 s nothing rolls back. A second boot line with `last_invalid=ota_X` means the new image was rolled back.
+2. Comma plugged and running: the Sport dash shows comma mode (engagement comes from `selfdriveActive`, cruise shows personality) within ≈1 s.
+3. Unplug the comma, or turn it off: within ≈2–3 s the dash goes back to Autosteer/TACC mode. Plug it back in: comma mode returns. Repeat once.
+4. Diagnostic records: turn the app's CAN log on, then off: one `diagnostic records on`, then one `… off` line. With the comma plugged in, its USB toggle must not switch off the app's records (each user has its own bit now).
+5. Kick-down in Drive: `START injection` while past the threshold; after `STOP injection (pedal released)` no `TX 0x334` line follows.
+6. Connect: `Encryption change: status=0` within ≈100–300 ms of each `Connected`. No pairing prompt and no disconnect on either phone.
+7. Health: once a minute per bus, `mcp251xfd: busN health: spi errors 0, overflows 0, TEC 0, REC 0` (stall max under ≈20 ms).
+8. Stream: the `Stream handle=N, last minute:` lines show 0 failed and 0 lost; dashes don't lag.
+Logs to pull: the CANLens `dashkit-log-<time>.log` for the drive; `dumpsys activity services com.softwiredtech.dashpilot.debug` and `dumpsys activity exit-info com.softwiredtech.dashpilot.debug` (app logcat lines don't show on this phone).
 
 ## Simplify review (2026-12-09)
 8d36b6d: one BLE record writer (`put_record`), dead `ble_stream_build` and `ble_server_notify_max` removed, `host_frame_parse` shared by "T" and "C" lines, `firmware_update(size, read)`, `enqueue_stamped`. Host tests pass; ESP-IDF build only in CI. Group 1 (next commit): `dashkit_status.c` owns DASHKIT_status (preheat, kick-down, and new bit 2 = comma link, replacing the all-zero 0x7F0 marker; needs the matching app); `can_diag_set(who, on)` bits instead of save/restore; packets not built while a phone can't take them (`ble_server_can_notify`). Not car-tested yet: check the comma badge with the comma plugged and unplugged. Deferred: a `usb_link` module out of can_manager; one idle mechanism for automations/injectors; gate the C3X tap on a USB listener; timer-callback SPI reads into the RX task; NimBLE Service Changed instead of the build-id GATT cache check.

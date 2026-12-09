@@ -2,9 +2,22 @@
 
 For the next agent or model picking this up with no history.
 
-Last updated: 2026-12-09 16:00Z. Times are UTC (YYYY-MM-DD HH:MMZ), taken from GitHub; "≈" marks times taken from session logs or relayed by the Dispatcher.
+Last updated: 2026-12-09 17:15Z. Times are UTC (YYYY-MM-DD HH:MMZ), taken from GitHub; "≈" marks times taken from session logs or relayed by the Dispatcher.
 
 Read `AGENTS.md` too: it describes the code layout. It was written on `wifi-stream`, the branch the DashKit ran until 2026-12-07.
+
+## c0a16e0 on the car (2026-12-09 09:58–10:07 MST, `can-log-comma-2026-12-09-095852`, read by the Dispatcher)
+Build `V,Dec 9 2026 15:42:58` (no bus 1 to the comma + usb_link split + C3X tap gate).
+- Boot line OK: `reset=3 (sw) prev_uptime=6450s running=ota_0 state=valid`, the OTA restart after ≈1 h 47 min on 7bbbc4b.
+- The boot line was logged again at 10:03:39 when the comma came back. The comma went offroad at 10:01:04, and both its own log and the DashKit USB log are silent until 10:03:39 (137 s for the comma). Uptime is continuous, so it was not a reset.
+- Comma frame-line write drops (`M,` field 10): +7 in ≈8 min (7bbbc4b: 65 in ≈2.5 min), so ≈30× fewer with bus 1 off the USB link.
+- `usb_log … buffer full`: 3 in 8 min, all within 90 s after the comma's 137 s pause (its reader catching up); one bus1 health line was lost.
+- Heap 78 free / 74 lowest / 31 largest block KB.
+- Health 0 errors; stall last minute 1–3 ms, since boot 4–6 ms.
+- Stream ≈2,740–2,790 sent/min per phone, 0 failed / 0 lost. The second phone reconnected ≈10:03 (handle 3 → 2; likely the new APK install).
+- Kick-down: 5 START/STOP pairs, every STOP logged.
+- Not checked yet: can3 (DashKit bus 0) completeness in the comma CAN log. The 37 MB .zst is on the phone until it uploads on Wi-Fi.
+Next: watch a longer drive; leave the residual buffer-full drops unless they show up outside comma restarts.
 
 ## Simplify groups 2 and 3 (numbering from the 2026-12-09 03:59Z session, relayed by the Dispatcher)
 Group 2, "fold into the upstream PR work": (a) BLE packet parsing into the shared C++ bridge, which also gives iOS the id pre-filter [app]; (b) a module that owns DASHKIT_status [firmware, done in group 1, 3da7b6c]; (c) the USB-serial protocol out of can_manager [firmware]; (d) one list of CarState fields [app; changes upstream's structure, so ask the maintainer first].

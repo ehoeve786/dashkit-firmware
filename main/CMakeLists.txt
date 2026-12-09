@@ -109,3 +109,16 @@ if(DBC_PY)
     add_custom_target(gen_dbc DEPENDS "${DBC_GEN_C}" "${DBC_GEN_H}")
     add_dependencies(${COMPONENT_LIB} gen_dbc)
 endif()
+
+# DASHKIT_GIT_SHA (git_sha.h): the commit this image was built from, for the boot line and the USB V line. The BLE
+# firmware-version characteristic keeps version.txt, which the apps read. Regenerated on every build (the target always
+# runs; the header changes only with the commit).
+idf_build_get_property(dashkit_project_dir PROJECT_DIR)
+set(DASHKIT_GIT_SHA_H "${CMAKE_CURRENT_BINARY_DIR}/git_sha.h")
+add_custom_target(dashkit_git_sha
+    COMMAND ${CMAKE_COMMAND} -DOUT=${DASHKIT_GIT_SHA_H} -DSRC=${dashkit_project_dir}
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/git_sha.cmake
+    BYPRODUCTS ${DASHKIT_GIT_SHA_H}
+    VERBATIM)
+add_dependencies(${COMPONENT_LIB} dashkit_git_sha)
+target_include_directories(${COMPONENT_LIB} PRIVATE ${CMAKE_CURRENT_BINARY_DIR})

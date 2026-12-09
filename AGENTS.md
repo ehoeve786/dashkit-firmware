@@ -24,7 +24,7 @@ Paths below are this branch. `main` does not have `ble_stream`, `can_diag`, `hos
 - `.gitmodules` — `esp-idf` from `espressif/esp-idf`.
 - `.gitattributes` — `*.sh` stays LF so Windows checkouts do not break bash.
 - `.gitignore` — the build outputs above, plus `CLAUDE.md`.
-- `.github/workflows/build.yml` — `idf.py build` plus host tests. Triggers are pushes to `main` and pull requests, not a push to `wifi-stream` by itself.
+- `.github/workflows/build.yml` — `idf.py build` plus host tests. Triggers are pushes to `main`, pull requests and manual runs (`workflow_dispatch`, how daily builds are started). A green run on `comma-via-dashkit` also updates the rolling `daily` release: https://github.com/ehoeve786/dashkit-firmware/releases/download/daily/dashkit-firmware.bin, plus `.sha256` and `dashkit-firmware.json` (commit, run, sha256, size); the `daily` tag moves to that commit.
 
 ### `dbc/`
 
@@ -48,9 +48,10 @@ ESP-IDF component: client side of Tesla vehicle-command.
 
 Firmware component. `CMakeLists.txt` lists sources and, when `tools/.venv` exists, regenerates the DBC tables during `idf.py build`. `Kconfig.projbuild` is the DashKit menu (`DASHKIT_TESLA_BLE`, `DASHKIT_BTHOME`, allowed button addresses).
 
-- `main.c` — `app_main`: NVS, LED, both CAN controllers, automations, BLE server, the CAN-to-BLE path, and the OTA mark-valid timer. The boot line `boot: reset=N (name) prev_uptime=…s|lost …` is logged at boot and again when a USB reader appears or a recording starts (diagnostic records on); `prev_uptime` is the last run's uptime (saved every 10 s in RTC no-init memory): a number after a crash, watchdog or software reset, `lost` after a power loss. Once a minute: `heap: free N KB, lowest N KB, largest block N KB` (lowest = since boot).
+- `main.c` — `app_main`: NVS, LED, both CAN controllers, automations, BLE server, the CAN-to-BLE path, and the OTA mark-valid timer. The boot line `boot: reset=N (name) prev_uptime=…s|lost … V=<date> <time> <short commit>` is logged at boot and again when a USB reader appears or a recording starts (diagnostic records on); `prev_uptime` is the last run's uptime (saved every 10 s in RTC no-init memory): a number after a crash, watchdog or software reset, `lost` after a power loss. Once a minute: `heap: free N KB, lowest N KB, largest block N KB` (lowest = since boot).
 - `board.h` — pins and clocks. Both MCP2518FDs share SPI2 at 16 MHz, 40 MHz crystals. LED on GPIO 39/40/41.
 - `led.c`, `led.h` — RGB LED, active low.
+- `git_sha.cmake` — run by `main/CMakeLists.txt` on every build: writes `build/esp-idf/main/git_sha.h` with `DASHKIT_GIT_SHA` (short commit, `-dirty` with uncommitted tracked changes). Shown in the boot line and the USB `V,` line; the BLE firmware-version characteristic stays `version.txt` (the apps read it).
 - `firmware_update.c`, `firmware_update.h` — write an image into the other OTA slot. USB updates call this; BLE OTA uses the same idea.
 
 `can/`

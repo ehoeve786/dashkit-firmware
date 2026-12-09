@@ -10,6 +10,7 @@
 #include "board.h"
 #include "esp_system.h"
 #include "esp_app_desc.h"
+#include "git_sha.h"
 #include "driver/usb_serial_jtag.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -47,7 +48,7 @@ static const char *TAG = "usb_link";
 //       "H,<armed>,<sent>,<refused>,<expired>,<queue drops>,<write drops>". To the comma 3X and the app: "E,<bus>,<id>,<hex>"
 //       for each frame the DashKit sent (its controllers don't hear their own), and once a second the metrics
 //       ("M,<cpu0 %>,<cpu1 %>,<bus0 load %>,<bus1 load %>,<bus0 fps>,<bus1 fps>,<bus0 FIFO overflows>,<bus1 FIFO
-//       overflows>,<capture queue drops>,<USB write drops>,0,0,<free heap KB>": the totals since boot; the zeros were Wi-Fi's) and the build ("V,<date> <time>"), with the
+//       overflows>,<capture queue drops>,<USB write drops>,0,0,<free heap KB>": the totals since boot; the zeros were Wi-Fi's) and the build ("V,<date> <time> <short commit>"), with the
 //       firmware log as "G"/"g" lines (usb_log.c).
 #define SENT_BUS_FLAG 0x20   // c3x_frame_t.bus: a frame the DashKit sent
 #define COMMA_ID 0x7F0
@@ -229,7 +230,8 @@ static void lanes_task(void *arg)
             metrics_now(m, sizeof(m));   // every second even with nobody listening: the next line covers one second
             if (usb_link_listener()) {
                 const esp_app_desc_t *app = esp_app_get_description();
-                n += snprintf(out + n, sizeof(out) - n, "%s,0,%u\nV,%s %s\n", m, (unsigned)(esp_get_free_heap_size() / 1024), app->date, app->time);
+                n += snprintf(out + n, sizeof(out) - n, "%s,0,%u\nV,%s %s %s\n", m, (unsigned)(esp_get_free_heap_size() / 1024), app->date, app->time,
+                              DASHKIT_GIT_SHA);
             }
         }
         // 10 ms wait when idle: ~350 C3X lines/s come in

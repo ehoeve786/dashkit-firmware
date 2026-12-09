@@ -232,8 +232,8 @@ Upstream: softwiredtech/dashpilot `main` (7a3bf23, 2026-12-03; this fork is 237 
      - Blinker turn-off: Ambient vs Sport.
      - Wake the phone and signal immediately.
      - Capture the DashKit USB log each time.
-3. **Version identity:** (raised ≈2026-12-06 23:30Z) set `PROJECT_VER` to the short sha (CMake `git describe`) and append it to the V line.
-4. **Release job:** (raised ≈2026-12-06 23:30Z) publish `dashkit-firmware.bin` plus `.sha256` (tag or a rolling "daily" release) so dashkitd and CANLens can fetch a stable URL. Today only 14-day Actions artifacts exist, plus a stale `test-build` release from October.
+3. **Version identity:** (branch `feat/version-identity`, 2026-12-09: `DASHKIT_GIT_SHA` in the boot line and `V,` line; not merged) (raised ≈2026-12-06 23:30Z) set `PROJECT_VER` to the short sha (CMake `git describe`) and append it to the V line.
+4. **Release job:** (branch `feat/version-identity`, 2026-12-09: rolling `daily` release with `dashkit-firmware.bin`, `.sha256`, `dashkit-firmware.json`; runs only on `comma-via-dashkit`, so first seen after merge; not merged) (raised ≈2026-12-06 23:30Z) publish `dashkit-firmware.bin` plus `.sha256` (tag or a rolling "daily" release) so dashkitd and CANLens can fetch a stable URL. Today only 14-day Actions artifacts exist, plus a stale `test-build` release from October.
 5. (raised ≈2026-12-07 02:22Z) Check whether the firmware sends or echoes `0x27D` (CP_dcChargeLimits). Recordings show one constant frame, identical on all 4 buses, for minutes. Find out what sends it.
 ## Done, moved from TODO (2026-12-09 tidy; text as it was)
 

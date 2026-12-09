@@ -78,6 +78,56 @@ jobs:
           path: build/dashkit-firmware.bin
           retention-days: 14
 
+  # Rolling "daily" release: every green build of the daily branch replaces its assets, so dashkitd and CANLens can
+  # fetch a stable URL: releases/download/daily/dashkit-firmware.bin (+ .sha256, + dashkit-firmware.json with the
+  # commit). The repo is public, so no token is needed to download. The "daily" tag is moved to the built commit.
+  release:
+    needs: [build, test]
+    if: github.ref == 'refs/heads/comma-via-dashkit' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: release-daily
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dashkit-firmware-${{ github.sha }}
+          path: out
+
+      - name: Checksum and manifest
+        working-directory: out
+        run: |
+          test -s dashkit-firmware.bin
+          sha256sum dashkit-firmware.bin > dashkit-firmware.bin.sha256
+          short=$(echo "$GITHUB_SHA" | cut -c1-7)
+          printf '{"commit":"%s","short":"%s","branch":"comma-via-dashkit","run":"%s","built":"%s","sha256":"%s","size":%s}\n' \
+            "$GITHUB_SHA" "$short" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(cut -d' ' -f1 dashkit-firmware.bin.sha256)" \
+            "$(stat -c %s dashkit-firmware.bin)" > dashkit-firmware.json
+          cat dashkit-firmware.json
+
+      - name: Move the daily tag and replace the assets
+        working-directory: out
+        run: |
+          repo="$GITHUB_REPOSITORY"
+          short=$(echo "$GITHUB_SHA" | cut -c1-7)
+          if gh api "repos/$repo/git/refs/tags/daily" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$repo/git/refs/tags/daily" -f sha="$GITHUB_SHA" -F force=true >/dev/null
+          else
+            gh api -X POST "repos/$repo/git/refs" -f ref=refs/tags/daily -f sha="$GITHUB_SHA" >/dev/null
+          fi
+          notes="Daily build of comma-via-dashkit at $short ($GITHUB_SHA). Run: $GITHUB_SERVER_URL/$repo/actions/runs/$GITHUB_RUN_ID. sha256 $(cut -d' ' -f1 dashkit-firmware.bin.sha256). Replaced on every green daily build; flash only with the owner's OK."
+          if gh release view daily -R "$repo" >/dev/null 2>&1; then
+            gh release edit daily -R "$repo" --title "Daily $short" --notes "$notes" --prerelease
+          else
+            gh release create daily -R "$repo" --title "Daily $short" --notes "$notes" --prerelease --verify-tag
+          fi
+          gh release upload daily -R "$repo" --clobber dashkit-firmware.bin dashkit-firmware.bin.sha256 dashkit-firmware.json
+
   # Host-side Tesla crypto/session unit tests. No ESP-IDF needed:
   # the runner builds a pinned mbedTLS 3.6.2 into a local prefix.
   test:

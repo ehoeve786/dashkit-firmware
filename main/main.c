@@ -23,6 +23,7 @@
 
 #include "esp_log.h"
 #include "esp_app_desc.h"
+#include "git_sha.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -139,10 +140,10 @@ static void log_boot_slots(void)
     char prev[16] = "lost";
     if (s_prev_uptime_s != UINT32_MAX) snprintf(prev, sizeof(prev), "%lus", (unsigned long)s_prev_uptime_s);
     if (!s_boot_us) s_boot_us = esp_timer_get_time();
-    ESP_LOGI(TAG, "boot: reset=%d (%s) prev_uptime=%s running=%s state=%s boot=%s last_invalid=%s V=%s %s, "
+    ESP_LOGI(TAG, "boot: reset=%d (%s) prev_uptime=%s running=%s state=%s boot=%s last_invalid=%s V=%s %s %s, "
              "%lu ms ago",
              (int)r, reset_name(r), prev, running ? running->label : "?", ota_state_name(running),
-             boot ? boot->label : "?", invalid ? invalid->label : "none", app->date, app->time,
+             boot ? boot->label : "?", invalid ? invalid->label : "none", app->date, app->time, DASHKIT_GIT_SHA,
              (unsigned long)((esp_timer_get_time() - s_boot_us) / 1000));
 }
 

@@ -251,10 +251,11 @@ static void c3x_queue(const can_tagged_frame_t *t)
     if (xQueueSend(s_c3x_q, &f, 0) != pdTRUE) s_c3x_qdrop++;
 }
 
-// Chassis-bus frames the comma 3X always gets over USB.
+// Chassis-bus frames the comma 3X always gets over USB, while someone reads it (with nobody there the lines would only
+// fill the driver's buffer and be dropped).
 static inline bool c3x_tap(const can_tagged_frame_t *frame)
 {
-    if (frame->bus_id != 0 || frame->frame.extended) return false;
+    if (frame->bus_id != 0 || frame->frame.extended || !usb_link_listener()) return false;
     switch (frame->frame.id) {
     case 0x239: case 0x5D9: case 0x247: case 0x2F8: case 0x34B:
         c3x_queue(frame);

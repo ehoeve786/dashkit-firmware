@@ -65,6 +65,7 @@ Proposed fixes (need the owner's OK; none made): (a) log the boot line again onc
 ## In-car checklist: firmware 3da7b6c + DashPilot 08ea47a (installed ≈2026-12-09 13:50Z, not yet checked)
 New on the device since 36429f8: encrypt-on-connect, build id service, control write-no-rsp, bus health line, kick-down release fix, simplify, DASHKIT_status comma bit. Record with CANLens so the full log lands in `dashkit-log-<time>.log`.
 1. Boot: `boot: reset=… running=ota_X state=… V=Dec  9 2026 …` (the date of the installed build). After 10 s nothing rolls back. A second boot line with `last_invalid=ota_X` means the new image was rolled back.
+**Result (owner, 2026-12-09, firmware c0a16e0 + app 02c1d3a): items 2–3 PASSED.** Cruise engaged: badge EXPERIMENTAL; comma unplugged → TACC; plugged back → EXPERIMENTAL; each change under 1 s.
 2. Comma plugged and running: the Sport dash shows comma mode (engagement comes from `selfdriveActive`, cruise shows personality) within ≈1 s.
 3. Unplug the comma, or turn it off: within ≈2–3 s the dash goes back to Autosteer/TACC mode. Plug it back in: comma mode returns. Repeat once.
 4. Diagnostic records: turn the app's CAN log on, then off: one `diagnostic records on`, then one `… off` line. With the comma plugged in, its USB toggle must not switch off the app's records (each user has its own bit now).

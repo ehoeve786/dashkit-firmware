@@ -65,9 +65,9 @@ static void route_report_cb(void *arg)
 //       ",<µs since boot, 8 hex digits>" added: when the frame came off the bus.
 //       - always: the chassis-bus (0) frames the C3X can't see: DAS_lanes 0x239, DAS_carLog 0x5D9,
 //         DAS_autopilotDebug 0x247, UI_gpsVehicleSpeed 0x2F8, APP_frontParkAssistData 0x34B (~35 frames/s);
-//       - while the app takes a whole bus ("Log every frame") and the C3X is up: every frame of that bus (0 and 1),
-//         the rest of it here instead of over BLE (which still gets the ids the app asked for by id). The C3X
-//         records them.
+//       - while the app takes a whole bus ("Log every frame") and the C3X is up, or the C3X sends "L,1" (CANLens is
+//         recording): every frame of bus 0 (the C3X records it). Never bus 1 to the C3X: its panda is on that bus and
+//         dashkitd drops "A,1" lines. BLE still gets the ids the app asked for by id.
 //       Once a second while the C3X is up: "S,<queue drops>,<write drops>" (totals since boot).
 //       The CAN RX path only queues (never blocks; dropped if the queue is full).
 //  in:  "C,<bus>,<id>,<hex>" frames for the app only (never sent on CAN): bus 1 id 0x7F0 = openpilot state
@@ -230,7 +230,11 @@ static void lanes_task(void *arg)
         if (now - last_a >= 100000) {  // can_filter_all takes the filter lock: sampled, not per frame
             last_a = now;
             s_host_all = last_l && now - last_l < 2000000;
-            for (uint8_t bus = 0; bus < 2; bus++) s_c3x_all[bus] = s_host_all || (s_c3x_up && can_filter_all(bus));
+            // Bus 1 never to the comma: dashkitd keeps only bus 0 ("A,0") and its panda is on bus 1 itself. Half the
+            // USB load while CANLens records (both whole buses ≈130 KB/s overflowed the TX buffer). A CanPilot phone
+            // on this port (no comma) still gets both.
+            s_c3x_all[0] = s_host_all || (s_c3x_up && can_filter_all(0));
+            s_c3x_all[1] = !s_c3x_up && s_host_all;
             // The app is there: it also gets the diagnostic records, as "D" lines.
             s_host_armed = host_tx_armed((uint32_t)(now / 1000));
             s_host_usb = last_u && now - last_u < 2000000;

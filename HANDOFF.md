@@ -2,9 +2,20 @@
 
 For the next agent or model picking this up with no history.
 
-Last updated: 2026-12-09 17:15Z. Times are UTC (YYYY-MM-DD HH:MMZ), taken from GitHub; "≈" marks times taken from session logs or relayed by the Dispatcher.
+Last updated: 2026-12-09 19:50Z. Times are UTC (YYYY-MM-DD HH:MMZ), taken from GitHub; "≈" marks times taken from session logs or relayed by the Dispatcher.
 
 Read `AGENTS.md` too: it describes the code layout. It was written on `wifi-stream`, the branch the DashKit ran until 2026-12-07.
+
+## comma "plannerd not running" alerts (2026-12-09, read-only on the C3X over SecureRemote)
+**Not the DashKit.**
+- The alert is `critical_service_unresponsive` for `longitudinalPlan` / `radarState`. Its rate was the same as on Dec 8, about 2–4 per 10 min while driving, until 19:00 UTC (11–12 per 10 min).
+- The `iq_stall_trace` events (plannerd 164, radard 181 since 14:00 UTC) show both main threads idle in `messaging.update`, starved about 400–500 ms. They wait for input; they are not busy.
+- That rise starts at 15:50 UTC, which matches no firmware flash (7bbbc4b ≈15:05, c0a16e0 ≈16:55 UTC). Today's firmware only cut USB traffic to dashkitd (bus 1 dropped).
+- `iqmodeld_dropped_frames` (≈2 s, ≈220 frames, `prepare_only=1`) is the model warm-up at each start, not mid-drive.
+- **Likely cause: memory growth with comma uptime.** The C3X has run since Dec 8 16:28 UTC with no reboot. `low_memory_snapshot`: Dec 8 20:39 iqmodeld 473 MB, ui 320 MB; Dec 9 19:37 iqmodeld 592 MB, ui 417 MB. Memory is 96% used, 318 MB available, no swap, load ≈6.
+- dashkitd is not in the top-5 RSS (all ≥100 MB).
+- Its CPU could not be measured: the `iq` SSH user is in its own PID namespace (`ps`/`top` show only its own processes), and there are no rlogs (`procLog`) since Dec 4.
+- Proposal: reboot the comma and compare the alert rate on the next drive. If it drops, it is IQ.Pilot memory growth, not DashKit. To measure dashkitd while CANLens records, a root or adb shell on the C3X is needed (`top -b -n1 | grep dashkitd`).
 
 ## c0a16e0 on the car (2026-12-09 09:58–10:07 MST, `can-log-comma-2026-12-09-095852`, read by the Dispatcher)
 Build `V,Dec 9 2026 15:42:58` (no bus 1 to the comma + usb_link split + C3X tap gate).

@@ -31,6 +31,7 @@ idf_component_register(
         "can/mcp251xfd.c"
         "can/mcp251xfd_stream.c"
         "can/can_manager.c"
+        "can/usb_link.c"
         "can/usb_log.c"
         "can/can_filter.c"
         "can/can_diag.c"

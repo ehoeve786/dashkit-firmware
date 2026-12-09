@@ -5,6 +5,7 @@
 #include "can_filter.h"
 #include "can_diag.h"
 #include "can_manager.h"
+#include "usb_link.h"
 #include "can_interface.h"
 #include "ble_stream.h"
 #include "vehicle_control.h"
@@ -847,7 +848,7 @@ static int gatt_tx_access(uint16_t conn_handle, uint16_t attr_handle,
 
     char text[160];
     if (ctxt->op == BLE_GATT_ACCESS_OP_READ_CHR) {
-        int len = can_manager_host_status(text, sizeof(text) - 56);
+        int len = usb_link_host_status(text, sizeof(text) - 56);
         const esp_app_desc_t *app = esp_app_get_description();
         len += snprintf(text + len, sizeof(text) - len, "\nV,%s %s", app->date, app->time);   // which build runs
         return os_mbuf_append(ctxt->om, text, len) == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
@@ -861,7 +862,7 @@ static int gatt_tx_access(uint16_t conn_handle, uint16_t attr_handle,
     }
     while (len && (text[len - 1] == '\n' || text[len - 1] == '\r')) len--;
     text[len] = 0;
-    return can_manager_host_line(text) ? 0 : BLE_ATT_ERR_UNLIKELY;
+    return usb_link_host_line(text) ? 0 : BLE_ATT_ERR_UNLIKELY;
 }
 
 static const struct ble_gatt_svc_def s_tx_svc_def[] = {

@@ -27,6 +27,7 @@
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_attr.h"
+#include "esp_heap_caps.h"
 #include "nvs_flash.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -104,6 +105,13 @@ static void uptime_save_cb(void *arg)
 {
     (void)arg;
     s_rtc_uptime_s = (uint32_t)(esp_timer_get_time() / 1000000);
+    static uint8_t ticks;   // once a minute: how much heap is left, and the lowest it has been since boot
+    if (++ticks >= 60000 / UPTIME_SAVE_MS) {
+        ticks = 0;
+        ESP_LOGI(TAG, "heap: free %u KB, lowest %u KB, largest block %u KB",
+                 (unsigned)(esp_get_free_heap_size() / 1024), (unsigned)(esp_get_minimum_free_heap_size() / 1024),
+                 (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_8BIT) / 1024));
+    }
 }
 
 static void uptime_init(void)

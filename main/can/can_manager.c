@@ -343,7 +343,8 @@ esp_err_t can_manager_init(void)
     if (!s_rx_queue) {
         return ESP_ERR_NO_MEM;
     }
-    usb_serial_jtag_driver_config_t usj = { .tx_buffer_size = 8192, .rx_buffer_size = 1024 };
+    // 16 KB TX: the once-a-minute log burst on top of ~350 C3X frame lines/s filled 8 KB (lost log lines, 2026-12-09)
+    usb_serial_jtag_driver_config_t usj = { .tx_buffer_size = 16384, .rx_buffer_size = 1024 };
     s_c3x_q = xQueueCreate(384, sizeof(c3x_frame_t));   // ~70 ms of both buses at full load
     s_host_line_q = xQueueCreate(16, sizeof(host_line_t));
     if (!s_c3x_q || !s_host_line_q || usb_serial_jtag_driver_install(&usj) != ESP_OK || xTaskCreate(lanes_task, "lanes", 3072, NULL, 1, NULL) != pdPASS) {

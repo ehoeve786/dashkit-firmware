@@ -2,9 +2,12 @@
 
 For the next agent or model picking this up with no history.
 
-Last updated: 2026-12-09 14:30Z. Times are UTC (YYYY-MM-DD HH:MMZ), taken from GitHub; "≈" marks times taken from session logs or relayed by the Dispatcher.
+Last updated: 2026-12-09 14:35Z. Times are UTC (YYYY-MM-DD HH:MMZ), taken from GitHub; "≈" marks times taken from session logs or relayed by the Dispatcher.
 
 Read `AGENTS.md` too: it describes the code layout. It was written on `wifi-stream`, the branch the DashKit ran until 2026-12-07.
+
+## 41d08cb flashed (≈2026-12-09 07:15 MST); boot line also on recording start (branch `fix/boot-line-on-record`, not merged)
+Running V,Dec 9 2026 14:11:14. Recording `can-log-comma-2026-12-09-071700` begins `(113152) can_diag: diagnostic records on (usb switched on)`: fix (c) works. No `boot:` line: the comma was heard (and got it) ≈113 s before CANLens began saving. So the boot line is now also logged again each time diagnostic records switch on for a user (`can_diag_set` → `usb_log_banner_again`); `usb_log_listener_up` is renamed to that. Local build and CAN host tests pass. Until it is flashed, unplugging and replugging the comma USB during a recording makes 41d08cb log the boot line. CANLens uploads finished recordings to the canlens-logs `recordings` release and deletes them from the phone; Termux on the phone sees the recording folders as empty.
 
 ## fix/usb-log-boot-and-drops (2026-12-09, owner OK to fix; not on daily, not flashed)
 Fixes (a)–(c) from "First drive on 3da7b6c". (a) `main.c`: boot line now `boot: reset=N (name) prev_uptime=<s>|lost … V=…, <ms> ms ago`, logged at boot and again on the esp_timer task each time the comma or a USB host is first heard (`usb_log_set_banner`, triggered from the lanes loop's 100 ms block). `prev_uptime` is saved every 10 s in RTC no-init memory: a number after a panic, watchdog or software reset, `lost` after a power loss. (b) `usb_log.c`: a line not copied because the lock was busy or the USB buffer was full is counted; `G,usb_log: N log lines lost` precedes the next line. (c) `can_diag.c`: `diagnostic records on|off (app|usb switched on|off)` on every switch change. Local `idf.py build` OK (0xad630 bytes), CAN host tests pass. On car: the first `boot:` line in a CANLens log names the reset reason; after the next unexplained reboot, read `reset=` and `prev_uptime`.

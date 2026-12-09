@@ -48,7 +48,7 @@ ESP-IDF component: client side of Tesla vehicle-command.
 
 Firmware component. `CMakeLists.txt` lists sources and, when `tools/.venv` exists, regenerates the DBC tables during `idf.py build`. `Kconfig.projbuild` is the DashKit menu (`DASHKIT_TESLA_BLE`, `DASHKIT_BTHOME`, allowed button addresses).
 
-- `main.c` — `app_main`: NVS, LED, both CAN controllers, automations, BLE server, the CAN-to-BLE path, and the OTA mark-valid timer. The boot line `boot: reset=N (name) prev_uptime=…s|lost …` is logged at boot and again when a USB reader appears; `prev_uptime` is the last run's uptime (saved every 10 s in RTC no-init memory): a number after a crash, watchdog or software reset, `lost` after a power loss.
+- `main.c` — `app_main`: NVS, LED, both CAN controllers, automations, BLE server, the CAN-to-BLE path, and the OTA mark-valid timer. The boot line `boot: reset=N (name) prev_uptime=…s|lost …` is logged at boot and again when a USB reader appears or a recording starts (diagnostic records on); `prev_uptime` is the last run's uptime (saved every 10 s in RTC no-init memory): a number after a crash, watchdog or software reset, `lost` after a power loss.
 - `board.h` — pins and clocks. Both MCP2518FDs share SPI2 at 16 MHz, 40 MHz crystals. LED on GPIO 39/40/41.
 - `led.c`, `led.h` — RGB LED, active low.
 - `firmware_update.c`, `firmware_update.h` — write an image into the other OTA slot. USB updates call this; BLE OTA uses the same idea.
@@ -62,7 +62,7 @@ Firmware component. `CMakeLists.txt` lists sources and, when `tools/.venv` exist
 - `can_filter.c`, `can_filter.h` — one whitelist per connected device (up to 8 slots). A device that wrote no list gets the `used_messages.txt` forward set. `can_filter_should_forward` is the union. `CAN_FILTER_ADDR_ALL` means every frame of a bus.
 - `can_diag.c`, `can_diag.h` — app CAN-log records (extended ids `0x1DA5xxxx`, bus flag `CAN_DIAG_BUS_FLAG`). They ride the stream and are never sent on a vehicle bus. On while the app's or the USB host's bit is set; each switch logs `diagnostic records on|off (app|usb switched on|off)`.
 - `host_tx.c`, `host_tx.h` — frames the USB host asks to transmit (`X,1` to arm, `T,<bus>,<id>,<hex>`). An id the car also sends goes out only just after the car's own frame. Host-tested. The receive path calls `host_tx_saw` only while `host_tx_watching()`, so an unarmed link costs no clock read per frame.
-- `usb_log.c`, `usb_log.h` — firmware log copied to USB as `G,` / `g,` lines while the comma 3X or a USB host reads. Lines it cannot copy (another task logging, USB buffer full) are counted and reported as `G,usb_log: N log lines lost` before the next line. `usb_log_set_banner` registers what to log again whenever a reader appears (`main.c`: the boot line), run on the esp_timer task because the lanes task has a 3 KB stack.
+- `usb_log.c`, `usb_log.h` — firmware log copied to USB as `G,` / `g,` lines while the comma 3X or a USB host reads. Lines it cannot copy (another task logging, USB buffer full) are counted and reported as `G,usb_log: N log lines lost` before the next line. `usb_log_set_banner` registers what to log again whenever a reader appears or diagnostic records switch on, i.e. a CANLens recording starts (`usb_log_banner_again`; `main.c`: the boot line), run on the esp_timer task because the lanes task has a 3 KB stack.
 - `dbc/dbc.c`, `dbc/dbc.h` — signal cache: `can_get`, `can_msg_fresh`, `can_send`, `can_send_live`, and the beside-the-car follow helper.
 - `dbc/dbc_generated.c`, `dbc/dbc_generated.h` — committed tables from the whitelist.
 

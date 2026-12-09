@@ -2,9 +2,15 @@
 
 For the next agent or model picking this up with no history.
 
-Last updated: 2026-12-09 15:20Z. Times are UTC (YYYY-MM-DD HH:MMZ), taken from GitHub; "≈" marks times taken from session logs or relayed by the Dispatcher.
+Last updated: 2026-12-09 15:35Z. Times are UTC (YYYY-MM-DD HH:MMZ), taken from GitHub; "≈" marks times taken from session logs or relayed by the Dispatcher.
 
 Read `AGENTS.md` too: it describes the code layout. It was written on `wifi-stream`, the branch the DashKit ran until 2026-12-07.
+
+## Comma-side check (2026-12-09 15:30Z, read-only over SecureRemote `C3X`)
+- `dashkitd` (`/data/tools/dashkitd.py`, started by IQ.Pilot `process_config.py` as `NativeProcess("dashkitd", "/data/tools", …)`): the reader is a forked Python process at nice 0 (the main loop sets nice 10 for itself only). It `select`s on the port, `os.read`s up to 64 KB, regex-parses the lines and, while CANLens has a TCP client on 62401, sends `L,1` once a second.
+- `L,1` sets `s_host_all` on the DashKit, so **both whole buses** go to USB: ≈2,500 + 2,800 frames/s, ≈130 KB/s. My earlier "≈9 KB/s" figure was wrong; that is the rate with no recording. At that rate 16 KB lasts ≈0.1 s, so an ordinary Python/scheduler hiccup on the comma (load ≈5 on 8 cores) fills it.
+- `dashkitd` keeps only `A,0` (→ `can3`) and `E,0/E,1` (`CANPILOT_BUS`). Every `A,1` line (DashKit bus 1) is read and thrown away. The comma's panda already has that bus: in `can-log-comma-…071700`, 0x334 and 0x118 are on panda `can0`/`can1`/`can2`.
+- Proposal (not made; owner to decide): with the comma up, stop queueing bus 1 to USB (`can_manager.c` line ~233: `s_c3x_all[1]` false while `s_c3x_up`; keep it for a CanPilot phone on USB). That halves the USB load, so the buffer should stop overflowing, and nothing the comma uses is lost. BLE is unaffected (`s_c3x_all` only feeds `c3x_queue`). Comma-side alternatives: lower nice / SCHED_FIFO for the reader (needs root or a change to the manager entry), or read more per wakeup.
 
 ## 7bbbc4b on the car (2026-12-09 08:08–08:10 MST, `can-log-comma-2026-12-09-080827`, ≈2 min, read by the Dispatcher)
 - Boot line OK: `reset=3 (sw) prev_uptime=1040s running=ota_1 state=valid … V=Dec 9 2026 15:05:46`.

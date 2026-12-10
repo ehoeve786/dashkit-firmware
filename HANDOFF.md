@@ -193,7 +193,7 @@ Fork `main` = upstream `main` f3ed035 (#128 send beside car, #129 readonly bucke
 
 **On hold (owner, 2026-12-09, via the Dispatcher):** leave this waiting as it is: no rebase, no upstream PR for now. No `upstream/bluetooth-speedup` branch exists in either fork (checked 2026-12-09).
 
-Upstream: softwiredtech/dashpilot `main` (3ac7b4e, `#303`, the BMS_maxDischargePower scale already on daily) and softwiredtech/dashkit-firmware `main` (09ab59a, `#130`, SPI 16 MHz already on daily). Both fork `main` branches were fast-forwarded to these on 2026-12-10. The speedup files differ heavily from upstream (`DashKitBleManager.kt` +521/−102, `ble_server.c` +435/−56; `ble_stream.c`, `DashKitLinkService`, the background session and the GATT op queue don't exist upstream). So the branches are **re-implemented by hand on upstream main**, not cherry-picked, one squashed commit per topic.
+Upstream: softwiredtech/dashpilot `main` (df4639a, `#304` accelerator pedal and kick-down settings for Rive; fork `main` synced 2026-12-10) and softwiredtech/dashkit-firmware `main` (09ab59a, `#130`, SPI 16 MHz already on daily). Both fork `main` branches were fast-forwarded to these on 2026-12-10. The speedup files differ heavily from upstream (`DashKitBleManager.kt` +521/−102, `ble_server.c` +435/−56; `ble_stream.c`, `DashKitLinkService`, the background session and the GATT op queue don't exist upstream). So the branches are **re-implemented by hand on upstream main**, not cherry-picked, one squashed commit per topic.
 
 **Firmware branch `upstream/bluetooth-speedup` (from upstream main):**
 1. Encrypt on connect: `ble_gap_security_initiate` at CONNECT for a peer we hold a bond for (upstream has `peer_was_bonded`). ≈10 lines.
@@ -230,9 +230,20 @@ Open checks for what has landed since `c0a16e0` and is not yet seen on the car. 
 6. **Version identity over USB:** the comma install dialog / CANLens shows the build with the commit (CANLens fix for the false rollback message is in the CANLens session).
 7. **App 39301da:** a Home Assistant webhook tap fires on the DashKit; Android commands (glovebox, mirrors) work right after connect (GATT queue, late-callback guard).
 
-## Upstream PR branches: rebased and reviewed, force push on hold (2026-12-10)
+## Upstream PRs: rebased, reviewed and squashed (2026-12-10)
 
-The six open upstream PRs (firmware #121 `ble-multi-device`, #111 `fix/ota-owner-conn`, #103 `fix/ble-state-host-task`; app #302 `feat/home-assistant-webhooks`, #297 `dashkit-control-device`, #289 `fix/android-gatt-write-queue`) are rebased onto upstream `main` with review follow-ups, in local worktrees of the DashPilot session only (not on GitHub yet). **Owner (2026-12-10): force-push them only after a day of use on today's daily builds (app `39301da`, firmware `79567d3`) with the logs checked and verified clean.** Review fixes in them: #121 claim ranking, receivers race, msys guard on MSYS_1 (1 block per notify), OTA tied to its link with a 30 s idle abort; #111 OTA errors to the writing link; #103 stale pairing timeout; #297 0x4F write retried; #289 late GATT callback; #302 Android taps only from a DashKit, shorter comments. Daily got the matching fixes as `fix/gatt-late-callback` (app) and `fix/msys-guard-pool` (firmware). Backups: `hold/<branch>` on both forks (pushed 2026-12-10); after the force push, delete the `hold/` branches (owner, 2026-12-10).
+All six open upstream PRs were rebased onto upstream `main`, reviewed (/simplify, /code-review, comments trimmed), force-pushed with `--force-with-lease` after the owner's day of use on firmware `79567d3` / app `39301da` (logs clean), and squashed to **one commit each** (same tree as before the squash). CI green on every one (2026-12-10 ≈20:30Z); waiting for the maintainer's review. The `hold/` backups of these branches are deleted.
+
+| PR | Branch | Commit | What |
+|---|---|---|---|
+| dashkit-firmware #121 | `ble-multi-device` | `e9f043b` | two devices at once: per-device stream, filter, MTU and pool; 0x4F claim, latest claim wins (`claim_seq`); msys reserve on MSYS_1 (12, 4 idle; 1 block per notify; MSYS_1 24 × 256 B); OTA tied to its link, 30 s idle abort (0x15); receivers copied under a spinlock |
+| dashkit-firmware #111 | `fix/ota-owner-conn` | `7033b5b` | OTA tied to the link that sent BEGIN; errors to the writer; failed BEGIN cleans up |
+| dashkit-firmware #103 | `fix/ble-state-host-task` | `a7af2ee` | conn checks and pairing-mode changes on the NimBLE host task; stale pairing timeout ignored |
+| dashpilot #302 | `feat/home-assistant-webhooks` | `219cc61` | Home Assistant webhooks on 3–5 finger taps, DashKit source only on both platforms; rebased on #304 (gesture slots 63/64) |
+| dashpilot #297 | `dashkit-control-device` | `3c2d5a8` | which device sends commands (0x4F role); Android role write retried |
+| dashpilot #289 | `fix/android-gatt-write-queue` | `f7737bb` | one GATT op at a time; late callbacks after a give-up ignored |
+
+Reviewer feedback still to answer: #121/#297 two-phone report (Android dropped after ≈5 min, unclear who controls; the msys reserve and claim ranking address it), #289 retest (done: CI green, daily runs the same queue). Open points on #302: `UI_status2` bus (app reads bus 0; firmware `used_messages.txt` lists bus 1; daily matched real taps on bus 0) and one webhook per connected phone. No PR comments posted.
 
 ## TODO (each needs the owner's go-ahead before code, merge or flash)
 2. **Dashboard lag (two phones):** (open; owner 2026-12-09: re-judge after the next no-lag check, since the two-phone stream fixes landed) (raised ≈2026-12-05 01:50Z; turn signals ≈02:05Z, speed ≈02:15Z; fix set proposed ≈02:20Z)

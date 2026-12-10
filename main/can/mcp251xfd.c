@@ -96,6 +96,9 @@ static const char *TAG = "mcp251xfd";
 // ---------------------------------------------------------------------------
 // Driver context
 // ---------------------------------------------------------------------------
+#define ERR_REGS_TREC 1   // TEC/REC (the health line)
+#define ERR_REGS_DIAG 2   // and BDIAG0/1, read and cleared (diagnostic records on)
+
 typedef struct {
     spi_device_handle_t spi_dev;
     gpio_num_t          pin_int;
@@ -127,9 +130,8 @@ typedef struct {
     int64_t rx_clock_sample_due;
     // CAN error registers, read by the RX task (it owns the SPI bus) when the reporter asks, so the esp_timer task
     // never waits on SPI. The reporter uses the values from its previous period.
-    volatile bool       err_regs_due;      // reporter -> RX task: read them at the next wakeup
-    volatile bool       err_regs_diag;     // also read and clear BDIAG0/1 (diagnostic records on)
-    volatile bool       err_regs_ok;       // the last read worked
+    volatile uint8_t    err_regs_req;      // reporter -> RX task: ERR_REGS_TREC or ERR_REGS_DIAG; 0 once read
+    volatile uint8_t    err_regs_got;      // what the last read returned: 0 failed/none, ERR_REGS_TREC or _DIAG
     volatile uint32_t   err_trec, err_diag0, err_diag1;
 } mcp251xfd_ctx_t;
 
@@ -451,7 +453,7 @@ static void overflow_report_cb(void *arg)
         // CAN error state: the counters and what the chip recorded over the previous period, as the RX task read
         // them at this reporter's last request (no SPI here: the RX task owns the bus).
         uint32_t trec = ctx->err_trec, diag0 = ctx->err_diag0, diag1 = ctx->err_diag1;
-        if (ctx->err_regs_ok && ctx->err_regs_diag) {
+        if (ctx->err_regs_got == ERR_REGS_DIAG) {
             d[0] = (uint8_t)(trec >> 8);          // TEC
             d[1] = (uint8_t)trec;                 // REC
             d[2] = (uint8_t)((trec >> 16) & 0x3F);
@@ -477,7 +479,7 @@ static void overflow_report_cb(void *arg)
     if (++ctx->health_reports >= 60 / secs) {
         ctx->health_reports = 0;
         uint32_t trec = ctx->err_trec;
-        bool ok = ctx->err_regs_ok;  // -1: the read failed or has not run yet
+        bool ok = ctx->err_regs_got != 0;  // -1: the read failed or has not run yet
         // "stall max" is since boot (a boot-time spike stays in it); "last minute" shows the running state.
         ESP_LOGI(TAG, "bus%u health: spi errors %lu, overflows %lu, TEC %d, REC %d, stall max %lu ms, "
                       "last minute %lu ms",
@@ -487,10 +489,9 @@ static void overflow_report_cb(void *arg)
         ctx->stall_max_min_us = 0;
     }
     ctx->stats_reported = now;
-    // Ask the RX task for the error registers for the next report. It runs within 2 ms (its INT wait times out),
-    // or within one busy period while it drains.
-    ctx->err_regs_diag = can_diag_enabled();
-    ctx->err_regs_due = true;
+    // Ask the RX task for the error registers for the next report: it reads them beside its clock sample, within
+    // ≈2 ms (its INT wait times out) even on a bus that never goes quiet.
+    ctx->err_regs_req = can_diag_enabled() ? ERR_REGS_DIAG : ERR_REGS_TREC;
 }
 
 // Test builds: report every started bus right now (the end of a firmware update, just before the reboot
@@ -516,10 +517,11 @@ void mcp251xfd_report_now(void)
 // diagnostic records are on, cleared after reading so each record covers one period.
 static void read_err_regs(mcp251xfd_ctx_t *ctx)
 {
-    ctx->err_regs_due = false;
+    uint8_t req = ctx->err_regs_req;
+    ctx->err_regs_req = 0;
     uint32_t trec = 0, diag0 = 0, diag1 = 0;
     bool ok = read_reg32(ctx, REG_C1TREC, &trec) == ESP_OK;
-    if (ok && ctx->err_regs_diag) {
+    if (ok && req == ERR_REGS_DIAG) {
         ok = read_reg32(ctx, REG_C1BDIAG0, &diag0) == ESP_OK && read_reg32(ctx, REG_C1BDIAG1, &diag1) == ESP_OK;
         if (ok) {
             write_reg32(ctx, REG_C1BDIAG0, 0);
@@ -529,7 +531,7 @@ static void read_err_regs(mcp251xfd_ctx_t *ctx)
     ctx->err_trec = trec;
     ctx->err_diag0 = diag0;
     ctx->err_diag1 = diag1;
-    ctx->err_regs_ok = ok;
+    ctx->err_regs_got = ok ? req : 0;
 }
 
 // How long the RX task may drain without a break before it sleeps one tick, so
@@ -553,7 +555,6 @@ static void rx_task(void *arg)
         // while frames are waiting.
         xSemaphoreTake(ctx->int_sem, pdMS_TO_TICKS(2));
         if (!ctx->stream_ready) continue;
-        if (ctx->err_regs_due) read_err_regs(ctx);
 
         int64_t burst_start = esp_timer_get_time();
         int64_t prev = 0;
@@ -564,6 +565,7 @@ static void rx_task(void *arg)
             }
             // One chunk from the next lane that holds frames.
             sample_rx_clock(ctx);
+            if (ctx->err_regs_req) read_err_regs(ctx);
             int n = mcpfd_stream_step(&ctx->stream, &hooks);
             int64_t t1 = esp_timer_get_time();
             if ((uint32_t)(t1 - t0) > ctx->step_max_us) {

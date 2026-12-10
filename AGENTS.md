@@ -140,7 +140,7 @@ On this branch the comma 3X USB line `C,1,7f0,<hex>` is `COMMA_status`. `can_man
 6. **Simplify group 3:** one injector idle rule (`injector.h`) and the reporter's SPI reads moved into the RX task, on branch `refactor/idle-and-spi` (2026-12-10, not merged). NimBLE Service Changed: skipped by the owner (the build-id check works).
 7. A full image needs the `esp-idf` submodule and the ESP32-S3 toolchain. The README setup is macOS and Homebrew. Host tests are plain gcc.
 8. **BLE stream model, do not undo:** each phone has its own pool of `STREAM_PKTS` = 3 notifies in flight plus a per-device latest-value queue (`ble_coalesce_t`, latest frame per bus+id); msys guard `STREAM_MSYS_RESERVE` 12 / `STREAM_MSYS_MIN` 4. `STREAM_PKTS` 8 stalled Android's GATT discovery (firmware 0.3.2): do not retry it. Details: HANDOFF "BLE stream to phones" and TODO 0/2.
-9. **USB OTA needs the `usb_update` task** (`usb_link.c`, 8 KB, since `c6e62a3`). Never put the DashKit on an older image and then update it over USB/the comma; use BLE OTA then. The comma install path was verified on `c0a16e0` (2026-12-09).
+9. **USB OTA needs the `usb_update` task** (`usb_link.c`, 8 KB, since `c6e62a3`). Never put the DashKit on an older image and then update it over USB/the comma; use BLE OTA then. The comma install path was verified on `c0a16e0` (2026-12-09) and again on `03b507c` (2026-12-10). Since `03b507c` the `V,` line and boot line end in the commit; CANLens's install check needed a fix for that (CANLens session), the install itself was fine.
 
 ## Conventions
 

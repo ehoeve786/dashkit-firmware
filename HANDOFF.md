@@ -124,7 +124,9 @@ A car log showed `TX 0x334 BF …` 1 ms after `STOP injection (pedal released)`:
 | `wifi-stream` | Older working branch. The DashKit ran `0302287` (committed 2026-12-03 22:45Z, boot "V,Dec  3 2026 22:46:48") from it until the flash on 2026-12-07. |
 | `main` | Upstream mirror (softwiredtech/dashkit-firmware). Never commit here. |
 
-**On the DashKit now (2026-12-09, owner): `c0a16e0`**, boot `V,Dec 9 2026 15:42:58` (its CI build ran 15:42:02–15:43:14Z, the only build in that window), **installed through the comma** (dashkitd USB `O,` path). Daily commits after `c0a16e0` are docs-only as of 6469340. History: `36429f8` ("V,Dec  7 2026 01:35:00", the OTA fix) was flashed ≈2026-12-07 02:04Z; on 2026-12-09 the device ran 3da7b6c, 41d08cb, 2638fcd, 75da555 and 7bbbc4b before c0a16e0 (see the car-check sections above).
+**On the DashKit now (2026-12-10, owner): `03b507c`** (`V,Dec 10 2026 03:46:55 03b507c`), installed through the comma: `fw_update: verified, next boot: ota_1`, clean boot, "DashKit firmware ready". The comma install path works again on this build. CANLens's install dialog still showed a false "went back to its old firmware": its `EspImage.sameBuild` compares the whole V text, which now ends in the commit, and its `FirmwareLog.BOOT` no longer matches the new boot line (`(name) prev_uptime=…`, `, n ms ago`). Handed to the CANLens session 2026-12-10 (fix in CANLens, not here). On-car checks for 03b507c: still to do.
+
+**Before that (2026-12-09, owner): `c0a16e0`**, boot `V,Dec 9 2026 15:42:58` (its CI build ran 15:42:02–15:43:14Z, the only build in that window), **installed through the comma** (dashkitd USB `O,` path). Daily commits after `c0a16e0` are docs-only as of 6469340. History: `36429f8` ("V,Dec  7 2026 01:35:00", the OTA fix) was flashed ≈2026-12-07 02:04Z; on 2026-12-09 the device ran 3da7b6c, 41d08cb, 2638fcd, 75da555 and 7bbbc4b before c0a16e0 (see the car-check sections above).
 
 ## What was done
 

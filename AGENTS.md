@@ -4,7 +4,7 @@ This file lives on `wifi-stream`, the working branch. `main` is the upstream mir
 
 ESP32-S3 firmware for [DashKit](https://cardashkit.com) (CarDashKit): a Tesla controller and dashboard. BLE vehicle-command key plus two CAN buses (chassis and vehicle, each an MCP2518FD). C, ESP-IDF, MIT. Fork of [softwiredtech/dashkit-firmware](https://github.com/softwiredtech/dashkit-firmware). `version.txt` is 0.3.2. The README badge and SPI line are fixed on `fix/automation-fresh-gates` (0.3.2, 16 MHz).
 
-`wifi-stream` tip when this was written: `832389535a`. Fork `main` is `026d3cfe48`. On 2026-12-01 upstream `main` is one commit past that, `b5284bf6f2` (`#122`, revert of wiper-off `#115`). Check again before treating the mains as the same. Leave shared branches un-rewritten.
+`wifi-stream` tip when this was written: `832389535a`. Fork `main` was synced to upstream `main` on 2026-12-10: both `09ab59a267` (`#130`, SPI at 16 MHz, already on the daily branch). Check again before treating the mains as the same. Leave shared branches un-rewritten.
 
 ## Repository structure
 

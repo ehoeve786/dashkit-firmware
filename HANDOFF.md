@@ -177,7 +177,7 @@ A car log showed `TX 0x334 BF …` 1 ms after `STOP injection (pedal released)`:
   - `lanes` (`main/can/usb_link.c` since `d071d3c`): unpinned, priority 1, 3 KB stack. Keep large work out of lanes; the USB update runs in its own 8 KB `usb_update` task.
 
 ## Upstream PR #130: SPI at 16 MHz (open, 2026-12-07)
-Branch `can/spi-16mhz` (a4fd228, one commit on upstream main f3ed035, 2 lines in `main/board.h`). Car test on df37076: both buses 6+ min, 0 SPI errors, 0 overflows, TEC/REC 0; bus1 stall max 18 ms since boot (before the logged window, no overflow). `perf/spi-16mhz` is superseded; delete it once #130 merges. Upstream PRs can't be opened from a session that also has the fork attached (same repo name); the owner opens them from the compare link.
+Branch `can/spi-16mhz` (a4fd228, one commit on upstream main f3ed035, 2 lines in `main/board.h`). Car test on df37076: both buses 6+ min, 0 SPI errors, 0 overflows, TEC/REC 0; bus1 stall max 18 ms since boot (before the logged window, no overflow). `perf/spi-16mhz` is superseded; #130 merged upstream (09ab59a, fork `main` synced 2026-12-10), so it can be deleted with the owner's OK. Upstream PRs can't be opened from a session that also has the fork attached (same repo name); the owner opens them from the compare link.
 
 ## CAN health line (2026-12-07)
 `mcp251xfd: busN health: spi errors S, overflows O, TEC T, REC R, stall max M ms` once a minute per bus (counters since boot; TEC/REC now; -1 = register read failed). Lets a plain CANLens log prove the 16 MHz SPI is clean before `perf/spi-16mhz` goes upstream. Not flashed or car-tested yet.
@@ -189,7 +189,7 @@ Fork `main` = upstream `main` f3ed035 (#128 send beside car, #129 readonly bucke
 
 **On hold (owner, 2026-12-09, via the Dispatcher):** leave this waiting as it is: no rebase, no upstream PR for now. No `upstream/bluetooth-speedup` branch exists in either fork (checked 2026-12-09).
 
-Upstream: softwiredtech/dashpilot `main` (7a3bf23, 2026-12-03; this fork is 237 commits ahead, 0 behind) and softwiredtech/dashkit-firmware `main` (f3ed035, 2026-12-07; this fork is 115 ahead, 2 behind). The speedup files differ heavily from upstream (`DashKitBleManager.kt` +521/−102, `ble_server.c` +435/−56; `ble_stream.c`, `DashKitLinkService`, the background session and the GATT op queue don't exist upstream). So the branches are **re-implemented by hand on upstream main**, not cherry-picked, one squashed commit per topic.
+Upstream: softwiredtech/dashpilot `main` (3ac7b4e, `#303`, the BMS_maxDischargePower scale already on daily) and softwiredtech/dashkit-firmware `main` (09ab59a, `#130`, SPI 16 MHz already on daily). Both fork `main` branches were fast-forwarded to these on 2026-12-10. The speedup files differ heavily from upstream (`DashKitBleManager.kt` +521/−102, `ble_server.c` +435/−56; `ble_stream.c`, `DashKitLinkService`, the background session and the GATT op queue don't exist upstream). So the branches are **re-implemented by hand on upstream main**, not cherry-picked, one squashed commit per topic.
 
 **Firmware branch `upstream/bluetooth-speedup` (from upstream main):**
 1. Encrypt on connect: `ble_gap_security_initiate` at CONNECT for a peer we hold a bond for (upstream has `peer_was_bonded`). ≈10 lines.

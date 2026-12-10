@@ -144,7 +144,7 @@ On this branch the comma 3X USB line `C,1,7f0,<hex>` is `COMMA_status`. `can_man
 
 ## Conventions
 
-- **Review before every code push** (owner's standing rule, 2026-12-10): before pushing any change that touches code, run `/simplify`, then `/code-review` on the diff, and fix what they find (or note why not). Mention the review results in the push summary. The owner's OK is still needed for every push. Docs-only pushes are exempt.
+- **Review only for upstream** (owner, 2026-12-10, replaces "review before every code push"): run `/simplify`, then `/code-review`, and trim comments to short one-liners only when getting a branch ready to upstream (an upstream PR branch). Fix what they find (or note why not) and mention the results in the push summary. Daily and fork-only work skips them. The owner's OK is still needed for every push.
 - **Always send the owner the `.bin` file itself** after every green firmware build (owner's standing instruction, 2026-12-07): download the CI artifact `dashkit-firmware-<sha>` (`gh api repos/ehoeve786/dashkit-firmware/actions/artifacts/<id>/zip`), unzip, and send `dashkit-firmware.bin` renamed `dashkit-firmware-<shortsha>.bin` with its sha256, plus the run and artifact links. Never flash without the owner's word. The artifact zip is served from an Azure host (`productionresultsNN.blob.core.windows.net`); if the proxy blocks it, name the host so the owner can allow it.
 - HANDOFF.md TODO holds only open items; finished ones move to "Done, moved from TODO" with their merge commit (tidied 2026-12-09).
 - A dated log of DashKit Firmware Bot work is in `HANDOFF.md` under **DashKit Firmware Bot work log**.

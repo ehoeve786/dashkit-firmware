@@ -149,9 +149,8 @@ static void wiper_off_on_frame(automation_t *self, const can_tagged_frame_t *fra
     if (s_armed) {
         s_armed = false;
         double lss;
-        // DAS_status2 comes every 500 ms; a value older than three periods is a bus gone quiet, not ADAS on.
-        bool adas_on = can_msg_fresh("DAS_status2", 1500)
-                       && can_get(0, "DAS_status2", "DAS_lssState", &lss, false) == ESP_OK
+        // A DAS_status2 older than three periods is a bus gone quiet, not ADAS on.
+        bool adas_on = can_get_fresh(0, "DAS_status2", "DAS_lssState", 0, &lss, false) == ESP_OK
                        && lss >= 2.0;
         if (s_enabled && adas_on && !s_seq_running) {
             ESP_LOGW(TAG, "DAS_wiperSpeed OFF->AUTO with ADAS on, triggering");

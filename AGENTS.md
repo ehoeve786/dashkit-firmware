@@ -65,7 +65,7 @@ Firmware component. `CMakeLists.txt` lists sources and, when `tools/.venv` exist
 - `can_diag.c`, `can_diag.h` — app CAN-log records (extended ids `0x1DA5xxxx`, bus flag `CAN_DIAG_BUS_FLAG`). They ride the stream and are never sent on a vehicle bus. On while the app's or the USB host's bit is set; each switch logs `diagnostic records on|off (app|usb switched on|off)`.
 - `host_tx.c`, `host_tx.h` — frames the USB host asks to transmit (`X,1` to arm, `T,<bus>,<id>,<hex>`). An id the car also sends goes out only just after the car's own frame. Host-tested. The receive path calls `host_tx_saw` only while `host_tx_watching()`, so an unarmed link costs no clock read per frame.
 - `usb_log.c`, `usb_log.h` — firmware log copied to USB as `G,` / `g,` lines while the comma 3X or a USB host reads. A task waits up to 2 ms for another task's line; lines it still cannot copy are counted and reported as `G,usb_log: N log lines lost (B busy, F buffer full)` before the next line. `usb_log_set_banner` registers what to log again whenever a reader appears or diagnostic records switch on, i.e. a CANLens recording starts (`usb_log_banner_again`; `main.c`: the boot line), run on the esp_timer task because the lanes task has a 3 KB stack.
-- `dbc/dbc.c`, `dbc/dbc.h` — signal cache: `can_get`, `can_msg_fresh`, `can_send`, `can_send_live`, and the beside-the-car follow helper.
+- `dbc/dbc.c`, `dbc/dbc.h` — signal cache: `can_get`, `can_get_fresh`, `can_msg_fresh`, `can_send`, `can_send_live`, and the beside-the-car follow helper.
 - `dbc/dbc_generated.c`, `dbc/dbc_generated.h` — committed tables from the whitelist.
 
 `ble/`
@@ -122,7 +122,7 @@ Submodule of `espressif/esp-idf`. Empty in a fresh checkout. The README badge sa
 
 ## CAN rules
 
-`can_get()` reads a cache that never expires (`main/can/dbc/dbc.h`). Before an automation acts on that value, call `can_msg_fresh()`.
+`can_get()` reads a cache that never expires (`main/can/dbc/dbc.h`). Before an automation acts on that value, read it with `can_get_fresh()` (one lookup; `ESP_ERR_TIMEOUT` when older than the limit; limit 0 = three of the message's DBC periods) or call `can_msg_fresh()` first.
 
 Keep `used_messages.txt` decode rows tight. A `decode` row costs flash and, on this branch, is not forwarded.
 
@@ -133,7 +133,7 @@ On this branch the comma 3X USB line `C,1,7f0,<hex>` is `COMMA_status`. `can_man
 ## Open work
 
 1. **Pairing cancel: fixed, merged into daily as `28dca85` (2026-12-10).** `tesla_ble_request_disconnect` in `ST_CONNECTING` used to only call `ble_gap_conn_cancel()`, so a connect that won the race was accepted. Now it also advances the generation, sets `ST_IDLE` and fails the waiter (`ready_sem`, `connect_ok` false) without blocking the NimBLE host task; a late connect event is terminated as stale by the existing generation check. Ported from `1573450` on `fix/review-stale-state-and-pairing-cancel` (adapter hunk only; its filter hunk targets `main`'s bitmap and is not needed). Firmware build only; no host test covers the NimBLE adapter, on-car check: cancel a pairing while it is connecting.
-2. **Stale `can_get` gates: fixed on branch `fix/automation-fresh-gates` (2026-12-10, not merged).** `wiper_off.c` now needs a `DAS_status2` younger than 1.5 s (it comes every 500 ms) before it trusts `DAS_lssState`; `signal_off.c` counts a lamp as lit only from a `VC*_lightStatus` younger than 500 ms (100 ms period). The wiper `DAS_wiperSpeed` read already comes from the frame being handled. Open question for the owner: the wiper gate is `DAS_lssState >= 2` (upstream, #61), which also counts MONITOR, BLINDSPOT, ABORT and OFF (4–7), not only LKA/ELK (2–3); a recorded TACC drive shows values 0–4 and 6.
+2. **Stale `can_get` gates: fixed on branch `fix/automation-fresh-gates` (2026-12-10, not merged).** `wiper_off.c` reads `DAS_lssState` and `signal_off.c` the lamp status with `can_get_fresh(…, 0, …)`: only from a frame younger than three DBC periods (1.5 s for `DAS_status2`, 300 ms for `VC*_lightStatus`). The wiper `DAS_wiperSpeed` read already comes from the frame being handled. Open question for the owner: the wiper gate is `DAS_lssState >= 2` (upstream, #61), which also counts MONITOR, BLINDSPOT, ABORT and OFF (4–7), not only LKA/ELK (2–3); a recorded TACC drive shows values 0–4 and 6.
 3. **High-beam touch** (`auto_high_beam.c`, the `#117` path) sends only when `VCFRONT_lightingJuniper` (`0x3F5`) and `DAS_bodyControls` are younger than 1 s. A car that never sends that Juniper message takes the "lighting or body controls unavailable" skip.
 4. **README**: badge 0.3.2 and SPI 16 MHz on `fix/automation-fresh-gates` (not merged). The wiper line ("lane assist") matches the code, which gates on `DAS_lssState`.
 5. **USB log copy** (`usb_log.c`): boot line resend, lost-line count, the 2 ms lock wait, the 16 KB TX buffer and no bus 1 to the comma are on daily and verified on the car 2026-12-09 (`c0a16e0`: comma write drops ≈30× fewer). A few `buffer full` lines remain right after the comma's own restarts (its reader catching up); watch a longer drive. Bus 0 reaches the comma complete as `can3` (≈2,460 frames/s, no gaps beyond the car's and comma's own pauses), checked on the phone and again on the canlens-logs release copy 2026-12-09. See HANDOFF.md "c0a16e0 on the car".

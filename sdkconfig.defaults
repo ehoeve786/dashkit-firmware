@@ -23,11 +23,13 @@ CONFIG_BT_NIMBLE_ROLE_BROADCASTER=y
 CONFIG_BT_NIMBLE_ATT_PREFERRED_MTU=512
 # NimBLE's ATT packets (notify headers, ATT responses, prepared writes) all come from MSYS_1, the first pool that
 # fits, and grow by chaining MSYS_1 blocks; ACL fragments use NimBLE's own fragment pool. A streamed notify holds 1
-# MSYS_1 block (its header; the payload stays in the stream's own pool), so 2 phones x STREAM_PKTS 5 x 1 = 10, plus
-# STREAM_MSYS_RESERVE 12 for ATT / GAP (a 512-byte response is 5 blocks), plus 10 spare = 32. MSYS_2 only gets
-# requests for more than one MSYS_1 block's data, which the host hardly makes. RAM 9 KB (was 18 KB: 24 x 128 +
-# 48 x 320). The boot log prints the ATT pool NimBLE ended up with.
-CONFIG_BT_NIMBLE_MSYS_1_BLOCK_COUNT=32
+# MSYS_1 block (its header; the payload stays in the stream's own pool). Up to 5 devices stream with the Tesla
+# client on (6 with it off), each with STREAM_PKTS 5 in flight, so 6 x 5 x 1 = 30, plus STREAM_MSYS_RESERVE 12 = 42 (STREAM_MSYS_NEEDED,
+# checked at compile time in ble_server.c), plus 2 spare = 44: the reserve stays free for ATT / GAP however many
+# devices stream, and the guard's floor STREAM_MSYS_MIN 11 leaves two 512-byte responses (5 blocks each). MSYS_2
+# only gets requests for more than one MSYS_1 block's data, which the host hardly makes. RAM 10.5 KB (44 x 128 +
+# 16 x 320; was 9 KB with 32 blocks for 2 phones). The boot log prints the ATT pool NimBLE ended up with.
+CONFIG_BT_NIMBLE_MSYS_1_BLOCK_COUNT=44
 CONFIG_BT_NIMBLE_MSYS_1_BLOCK_SIZE=128
 CONFIG_BT_NIMBLE_MSYS_2_BLOCK_COUNT=16
 CONFIG_BT_NIMBLE_MSYS_2_BLOCK_SIZE=320

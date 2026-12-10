@@ -162,8 +162,63 @@ static void msys_guard_counts_the_packets_own_block(void)
     CHECK(!ble_stream_msys_ok(0, false));
 }
 
+// A model of MSYS_1 and n streaming devices, each with STREAM_PKTS stream buffers, sending through the guard as
+// ble_server_can_notify does; `other` blocks are held by something else (ATT responses to a slow link, the Tesla
+// client). Nothing is freed, i.e. every link is behind. Returns the lowest free count; *held counts refusals.
+static int stream_fill(int pool, int other, int n, int *sent_total, int *held)
+{
+    int free = pool - other, in_flight[8] = { 0 }, lowest = free;
+    *sent_total = *held = 0;
+    for (int round = 0; round < STREAM_PKTS + 1; round++) {
+        for (int d = 0; d < n; d++) {
+            if (in_flight[d] == STREAM_PKTS) continue;          // its own pool is full
+            if (!ble_stream_msys_ok(free, in_flight[d] > 0)) {
+                (*held)++;
+                continue;
+            }
+            free -= STREAM_MSYS_PER_NOTIFY;
+            in_flight[d]++;
+            (*sent_total)++;
+            if (free < lowest) lowest = free;
+        }
+    }
+    return lowest;
+}
+
+static void msys_floor_holds_for_many_devices(void)
+{
+    // The floor leaves one full-MTU ATT response: 512 bytes in 128-byte blocks with ESP32's 16-byte os_mbuf
+    // header and, in the first, the 8-byte packet header and 18 bytes of leading space.
+    enum { BLOCK = 128, MBUF_HDR = 16, FIRST_HDR = 8 + 18 };
+    CHECK(BLE_MSYS_BLOCKS(512, BLOCK, MBUF_HDR, FIRST_HDR) == 5);
+    CHECK(BLE_MSYS_BLOCKS(86, BLOCK, MBUF_HDR, FIRST_HDR) == 1 && BLE_MSYS_BLOCKS(87, BLOCK, MBUF_HDR, FIRST_HDR) == 2);
+    CHECK(STREAM_MSYS_MIN >= 2 * BLE_MSYS_BLOCKS(512, BLOCK, MBUF_HDR, FIRST_HDR));
+
+    int sent, held;
+    // MSYS_1 sized as sdkconfig.defaults (44 >= STREAM_MSYS_NEEDED(6)): 3 and 5 devices keep every packet in
+    // flight and the reserve stays free.
+    CHECK(STREAM_MSYS_NEEDED(6) <= 44);
+    for (int n = 3; n <= 5; n++) {
+        int lowest = stream_fill(44, 0, n, &sent, &held);
+        CHECK(sent == n * STREAM_PKTS && held == 0);
+        CHECK(lowest >= STREAM_MSYS_RESERVE);
+    }
+    // Something else holds most of the pool (old 32-block size, responses waiting): 5 devices go no lower than
+    // STREAM_MSYS_MIN, however many devices stream, and an idle device still sends while that leaves the floor.
+    for (int other = 0; other <= 32 - STREAM_MSYS_MIN - STREAM_MSYS_PER_NOTIFY; other++) {
+        int lowest = stream_fill(32, other, 5, &sent, &held);
+        CHECK(lowest >= STREAM_MSYS_MIN && sent > 0);
+    }
+    CHECK(stream_fill(32, 32 - STREAM_MSYS_MIN, 5, &sent, &held) == STREAM_MSYS_MIN && sent == 0 && held > 0);
+    int lowest = stream_fill(32, 14, 5, &sent, &held);   // 18 free: one each (13), then one more to the reserve
+    CHECK(lowest == STREAM_MSYS_RESERVE && sent == 6);
+    lowest = stream_fill(32, 32 - STREAM_MSYS_MIN - 2, 5, &sent, &held);   // two idle devices send, to the floor
+    CHECK(lowest == STREAM_MSYS_MIN && sent == 2 && held > 0);
+}
+
 int main(void)
 {
+    msys_floor_holds_for_many_devices();
     msys_guard_counts_the_packets_own_block();
     slow_links_are_asked_again_but_not_forever();
     original_format_layout();

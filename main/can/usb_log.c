@@ -19,10 +19,11 @@ static uint32_t          s_lost_full;   //   the line lock stayed busy / the USB
 static void            (*s_banner_fn)(void);
 static esp_timer_handle_t s_banner;
 
-// Writes all of buf or counts it lost (0 wait: a log call must never block on the USB host).
+// Writes all of buf or counts it lost. 1 ms covers the frame-line task holding the driver's TX lock (a 0 wait lost
+// the line then, reported as "buffer full"); a full buffer still costs a log call at most 1 ms.
 static void put(const char *buf, int len)
 {
-    if (usb_serial_jtag_write_bytes(buf, len, 0) != len) __atomic_fetch_add(&s_lost_full, 1, __ATOMIC_RELAXED);
+    if (usb_serial_jtag_write_bytes(buf, len, pdMS_TO_TICKS(1)) != len) __atomic_fetch_add(&s_lost_full, 1, __ATOMIC_RELAXED);
 }
 
 static int log_hook(const char *fmt, va_list args)

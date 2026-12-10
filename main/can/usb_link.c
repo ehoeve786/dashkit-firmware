@@ -241,7 +241,9 @@ static void lanes_task(void *arg)
                 lines++;
             } while (n < (int)sizeof(out) - 48 && xQueueReceive(s_c3x_q, &f, 0) == pdTRUE);
         }
-        if (n && usb_serial_jtag_write_bytes(out, n, 0) != n) s_c3x_wdrop += lines;
+        // 2 ms: the driver's TX lock is shared with usb_log, and a 0 wait drops the whole batch when a log line is
+        // being copied at that instant (field 10 drops with the comma reading every <=124 ms, 2026-12-10)
+        if (n && usb_serial_jtag_write_bytes(out, n, pdMS_TO_TICKS(2)) != n) s_c3x_wdrop += lines;
     }
 }
 

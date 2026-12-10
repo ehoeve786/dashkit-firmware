@@ -1,7 +1,7 @@
 # DashKit Firmware
 
 [![Discord](https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?logo=discord&logoColor=white)](https://discord.gg/naTZgwVqvA)
-![Version](https://img.shields.io/badge/version-0.3.1-brightgreen)
+![Version](https://img.shields.io/badge/version-0.3.2-brightgreen)
 ![ESP32-S3](https://img.shields.io/badge/ESP32--S3-ESP--IDF%205.4-E7352C?logo=espressif&logoColor=white)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
@@ -179,7 +179,7 @@ python3 -m venv tools/.venv && tools/.venv/bin/pip install -r tools/requirements
 | CAN1 CS / INT | 7 / 8 |
 | LED Red / Green / Blue | 39 / 40 / 41 |
 
-Both CAN controllers are MCP2518FD with 40 MHz crystals and share the SPI2 bus at 10 MHz.
+Both CAN controllers are MCP2518FD with 40 MHz crystals and share the SPI2 bus at 16 MHz.
 
 ## License
 

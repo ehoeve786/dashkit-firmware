@@ -2,7 +2,7 @@
 
 This file lives on `wifi-stream`, the working branch. `main` is the upstream mirror and does not carry it. Do not commit this file onto `main`.
 
-ESP32-S3 firmware for [DashKit](https://cardashkit.com) (CarDashKit): a Tesla controller and dashboard. BLE vehicle-command key plus two CAN buses (chassis and vehicle, each an MCP2518FD). C, ESP-IDF, MIT. Fork of [softwiredtech/dashkit-firmware](https://github.com/softwiredtech/dashkit-firmware). `version.txt` is 0.3.2. The README badge still says 0.3.1, and the README still says the SPI bus is 10 MHz; `main/board.h` on this branch is 16 MHz.
+ESP32-S3 firmware for [DashKit](https://cardashkit.com) (CarDashKit): a Tesla controller and dashboard. BLE vehicle-command key plus two CAN buses (chassis and vehicle, each an MCP2518FD). C, ESP-IDF, MIT. Fork of [softwiredtech/dashkit-firmware](https://github.com/softwiredtech/dashkit-firmware). `version.txt` is 0.3.2. The README badge and SPI line are fixed on `fix/automation-fresh-gates` (0.3.2, 16 MHz).
 
 `wifi-stream` tip when this was written: `832389535a`. Fork `main` is `026d3cfe48`. On 2026-12-01 upstream `main` is one commit past that, `b5284bf6f2` (`#122`, revert of wiper-off `#115`). Check again before treating the mains as the same. Leave shared branches un-rewritten.
 
@@ -18,7 +18,7 @@ Paths below are this branch. `main` does not have `ble_stream`, `can_diag`, `hos
 - `sdkconfig.defaults` — `esp32s3` at 240 MHz, NimBLE central and peripheral, Tesla BLE on, BTHome off, 16 MB flash, OTA rollback, custom partition table, `-O2` (`CONFIG_COMPILER_OPTIMIZATION_PERF`). An existing `sdkconfig` keeps its old level until it is deleted or set in `idf.py menuconfig`. `-O2` turns on `-Wmaybe-uninitialized`, which `-Werror=all` makes fatal: initialise a local that a `read_reg32` fills (see `mcp251xfd.c`).
 - `partitions.csv` — `nvs`, `otadata`, `phy_init`, `ota_0` and `ota_1` (2 MB each).
 - `version.txt` — version string (0.3.2).
-- `README.md` — product overview and the macOS/Homebrew build steps. Badge and SPI sentence lag this branch.
+- `README.md` — product overview and the macOS/Homebrew build steps.
 - `LICENSE` — MIT.
 - `AGENTS.md` — this file. Working branch only.
 - `.gitmodules` — `esp-idf` from `espressif/esp-idf`.
@@ -133,9 +133,9 @@ On this branch the comma 3X USB line `C,1,7f0,<hex>` is `COMMA_status`. `can_man
 ## Open work
 
 1. **Pairing cancel: fixed, merged into daily as `28dca85` (2026-12-10).** `tesla_ble_request_disconnect` in `ST_CONNECTING` used to only call `ble_gap_conn_cancel()`, so a connect that won the race was accepted. Now it also advances the generation, sets `ST_IDLE` and fails the waiter (`ready_sem`, `connect_ok` false) without blocking the NimBLE host task; a late connect event is terminated as stale by the existing generation check. Ported from `1573450` on `fix/review-stale-state-and-pairing-cancel` (adapter hunk only; its filter hunk targets `main`'s bitmap and is not needed). Firmware build only; no host test covers the NimBLE adapter, on-car check: cancel a pairing while it is connecting.
-2. **Stale `can_get` gates, still open here.** `wiper_off.c` trusts `DAS_control.DAS_accState` and `DAS_status.DAS_autopilotState` with no `can_msg_fresh`. `signal_off.c` extends the blink hold from a lamp `can_get` that never expires. Gear already checks freshness.
+2. **Stale `can_get` gates: fixed on branch `fix/automation-fresh-gates` (2026-12-10, not merged).** `wiper_off.c` now needs a `DAS_status2` younger than 1.5 s (it comes every 500 ms) before it trusts `DAS_lssState`; `signal_off.c` counts a lamp as lit only from a `VC*_lightStatus` younger than 500 ms (100 ms period). The wiper `DAS_wiperSpeed` read already comes from the frame being handled. Open question for the owner: the wiper gate is `DAS_lssState >= 2` (upstream, #61), which also counts MONITOR, BLINDSPOT, ABORT and OFF (4–7), not only LKA/ELK (2–3); a recorded TACC drive shows values 0–4 and 6.
 3. **High-beam touch** (`auto_high_beam.c`, the `#117` path) sends only when `VCFRONT_lightingJuniper` (`0x3F5`) and `DAS_bodyControls` are younger than 1 s. A car that never sends that Juniper message takes the "lighting or body controls unavailable" skip.
-4. **README** on this branch: badge 0.3.1, wiper line says "lane assist" (the code gates on Autosteer or TACC), hardware table says SPI 10 MHz (the code is 16).
+4. **README**: badge 0.3.2 and SPI 16 MHz on `fix/automation-fresh-gates` (not merged). The wiper line ("lane assist") matches the code, which gates on `DAS_lssState`.
 5. **USB log copy** (`usb_log.c`): boot line resend, lost-line count, the 2 ms lock wait, the 16 KB TX buffer and no bus 1 to the comma are on daily and verified on the car 2026-12-09 (`c0a16e0`: comma write drops ≈30× fewer). A few `buffer full` lines remain right after the comma's own restarts (its reader catching up); watch a longer drive. Bus 0 reaches the comma complete as `can3` (≈2,460 frames/s, no gaps beyond the car's and comma's own pauses), checked on the phone and again on the canlens-logs release copy 2026-12-09. See HANDOFF.md "c0a16e0 on the car".
 6. **Simplify group 3 leftovers** (firmware): NimBLE Service Changed, one idle mechanism for automations/injectors, timer SPI reads into the RX task. Deferred, not started; table in HANDOFF.md "Simplify status".
 7. A full image needs the `esp-idf` submodule and the ESP32-S3 toolchain. The README setup is macOS and Homebrew. Host tests are plain gcc.

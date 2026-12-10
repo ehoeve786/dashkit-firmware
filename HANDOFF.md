@@ -189,9 +189,15 @@ Branch `can/spi-16mhz` (a4fd228, one commit on upstream main f3ed035, 2 lines in
 ## Upstream sync (2026-12-07)
 Fork `main` = upstream `main` f3ed035 (#128 send beside car, #129 readonly bucket). Every fork branch merged `main` (no rebase, no force-push). The fork already had #128 in an earlier form, so conflicts kept the fork's side (idle-injector sleep, `both` role, counters) plus #128's review fixes: `can_follow_due` never sends a message with no known period (test_dbc 12 checks every sent one has one), and wiper-off can't start a second sequence while one runs. `dbc_generated.*` regenerated unchanged; host tests pass on all 21 branches.
 
-## Upstream-ready Bluetooth speedup (plan, 2026-12-07; awaiting owner OK, nothing created yet)
+## Upstream-ready Bluetooth speedup (plan 2026-12-07; branches lined up locally 2026-12-10)
 
-**On hold (owner, 2026-12-09, via the Dispatcher):** leave this waiting as it is: no rebase, no upstream PR for now. No `upstream/bluetooth-speedup` branch exists in either fork (checked 2026-12-09).
+**Lined up 2026-12-10 (owner: "line up the android Bluetooth speedup", then "the firmware build id branch too"); local only, not pushed, no PR:**
+- dashpilot `upstream/bluetooth-speedup` = `8e12f7b` on upstream `df4639a`: direct reconnect (`connectOrScan`) + GATT cache kept via the build id (MTU first, cached discovery, read CADA0401, refresh only on change/missing). Review changes vs the fork: id stored per DashKit address, no 2 s read timeout (Android's ATT timeout covers it; avoids a second op while the read is in flight), id not stored after a failed `refresh()`, `requestMtu` false → discover at the default MTU. Works on upstream firmware too (no build id → refresh every connect, still ≈450 ms faster: no fixed 600 ms wait). Unit tests + `assembleDebug` green.
+- dashkit-firmware `upstream/build-id` = `ed99535` on upstream `09ab59a`: only firmware item 2 (CADA0400/0401, registered last; on upstream it sits after app-channel, in the fork after CADA03xx, so its handle differs between the two lines; the app finds it by UUID and a mismatch just refreshes). `idf.py build` + host tests green. Items 1, 3, 4 not ported.
+- Both: /simplify + /code-review done. Not fixed (noted): no Service Changed after an OTA that adds the service (owner skipped it; Android refreshes on a missing id, iOS does not use it); stale cached handle pointing at an encrypted characteristic after a layout change plus bond loss; a failed discovery leaves `gatt` held (pre-existing upstream); with two bonded DashKits the direct connect may try the absent one first (12 s).
+- Next: owner OK to push both branches to the forks; upstream PRs need a separate OK. Worktrees in the session scratchpad (`dp-speedup`, `fw-buildid`).
+
+**Was on hold (owner, 2026-12-09, via the Dispatcher):** no rebase, no upstream PR.
 
 Upstream: softwiredtech/dashpilot `main` (df4639a, `#304` accelerator pedal and kick-down settings for Rive; fork `main` synced 2026-12-10) and softwiredtech/dashkit-firmware `main` (09ab59a, `#130`, SPI 16 MHz already on daily). Both fork `main` branches were fast-forwarded to these on 2026-12-10. The speedup files differ heavily from upstream (`DashKitBleManager.kt` +521/−102, `ble_server.c` +435/−56; `ble_stream.c`, `DashKitLinkService`, the background session and the GATT op queue don't exist upstream). So the branches are **re-implemented by hand on upstream main**, not cherry-picked, one squashed commit per topic.
 

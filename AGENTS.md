@@ -2,7 +2,7 @@
 
 This file lives on `wifi-stream`, the working branch. `main` is the upstream mirror and does not carry it. Do not commit this file onto `main`.
 
-ESP32-S3 firmware for [DashKit](https://cardashkit.com) (CarDashKit): a Tesla controller and dashboard. BLE vehicle-command key plus two CAN buses (chassis and vehicle, each an MCP2518FD). C, ESP-IDF, MIT. Fork of [softwiredtech/dashkit-firmware](https://github.com/softwiredtech/dashkit-firmware). `version.txt` is 0.3.2. The README badge still says 0.3.1, and the README still says the SPI bus is 10 MHz; `main/board.h` on this branch is 16 MHz.
+ESP32-S3 firmware for [DashKit](https://cardashkit.com) (CarDashKit): a Tesla controller and dashboard. BLE vehicle-command key plus two CAN buses (chassis and vehicle, each an MCP2518FD). C, ESP-IDF, MIT. Fork of [softwiredtech/dashkit-firmware](https://github.com/softwiredtech/dashkit-firmware). `version.txt` is 0.3.2. The README badge and SPI line are fixed on `fix/automation-fresh-gates` (0.3.2, 16 MHz).
 
 `wifi-stream` tip when this was written: `832389535a`. Fork `main` is `026d3cfe48`. On 2026-12-01 upstream `main` is one commit past that, `b5284bf6f2` (`#122`, revert of wiper-off `#115`). Check again before treating the mains as the same. Leave shared branches un-rewritten.
 
@@ -18,7 +18,7 @@ Paths below are this branch. `main` does not have `ble_stream`, `can_diag`, `hos
 - `sdkconfig.defaults` — `esp32s3` at 240 MHz, NimBLE central and peripheral, Tesla BLE on, BTHome off, 16 MB flash, OTA rollback, custom partition table, `-O2` (`CONFIG_COMPILER_OPTIMIZATION_PERF`). An existing `sdkconfig` keeps its old level until it is deleted or set in `idf.py menuconfig`. `-O2` turns on `-Wmaybe-uninitialized`, which `-Werror=all` makes fatal: initialise a local that a `read_reg32` fills (see `mcp251xfd.c`).
 - `partitions.csv` — `nvs`, `otadata`, `phy_init`, `ota_0` and `ota_1` (2 MB each).
 - `version.txt` — version string (0.3.2).
-- `README.md` — product overview and the macOS/Homebrew build steps. Badge and SPI sentence lag this branch.
+- `README.md` — product overview and the macOS/Homebrew build steps.
 - `LICENSE` — MIT.
 - `AGENTS.md` — this file. Working branch only.
 - `.gitmodules` — `esp-idf` from `espressif/esp-idf`.
@@ -65,7 +65,7 @@ Firmware component. `CMakeLists.txt` lists sources and, when `tools/.venv` exist
 - `can_diag.c`, `can_diag.h` — app CAN-log records (extended ids `0x1DA5xxxx`, bus flag `CAN_DIAG_BUS_FLAG`). They ride the stream and are never sent on a vehicle bus. On while the app's or the USB host's bit is set; each switch logs `diagnostic records on|off (app|usb switched on|off)`.
 - `host_tx.c`, `host_tx.h` — frames the USB host asks to transmit (`X,1` to arm, `T,<bus>,<id>,<hex>`). An id the car also sends goes out only just after the car's own frame. Host-tested. The receive path calls `host_tx_saw` only while `host_tx_watching()`, so an unarmed link costs no clock read per frame.
 - `usb_log.c`, `usb_log.h` — firmware log copied to USB as `G,` / `g,` lines while the comma 3X or a USB host reads. A task waits up to 2 ms for another task's line; lines it still cannot copy are counted and reported as `G,usb_log: N log lines lost (B busy, F buffer full)` before the next line. `usb_log_set_banner` registers what to log again whenever a reader appears or diagnostic records switch on, i.e. a CANLens recording starts (`usb_log_banner_again`; `main.c`: the boot line), run on the esp_timer task because the lanes task has a 3 KB stack.
-- `dbc/dbc.c`, `dbc/dbc.h` — signal cache: `can_get`, `can_msg_fresh`, `can_send`, `can_send_live`, and the beside-the-car follow helper.
+- `dbc/dbc.c`, `dbc/dbc.h` — signal cache: `can_get`, `can_get_fresh`, `can_msg_fresh`, `can_send`, `can_send_live`, and the beside-the-car follow helper.
 - `dbc/dbc_generated.c`, `dbc/dbc_generated.h` — committed tables from the whitelist.
 
 `ble/`
@@ -77,7 +77,7 @@ Firmware component. `CMakeLists.txt` lists sources and, when `tools/.venv` exist
 
 `automation/` — one `.c` per behaviour. `automation.h` is the `automation_t` hooks (`on_frame`, `on_tick`, `on_config`). `automation_manager.c` is the registry and the tick timers. An automation with `tick_on_demand` gets its timer created stopped and runs it with `automation_tick_start` / `automation_tick_stop` (`auto_high_beam` only while a hold is pending, `battery_preheat` only while preheat is on; its 1 s `DASHKIT_status` report has its own timer). The injector tasks (`ac_swing`, `climate_keep`, `sport_kickdown`, `vc_inject`) poll every 2 ms only while active and otherwise block on a task notification, given by whatever arms them; a new path that arms one must notify it.
 
-- `wiper_off.c` — OFF to AUTO wipers while Autosteer or TACC is on. Sends beside the car's own stalk and switch frames.
+- `wiper_off.c` — OFF to AUTO wipers while lane keeping is on (`DAS_lssState` LKA/ELK). Sends beside the car's own stalk and switch frames.
 - `auto_high_beam.c` — long press of the high-beam button re-enables DAS Auto. Needs a fresh `VCFRONT_lightingJuniper`.
 - `signal_off.c` — cancel one turn signal after a shift into Park.
 - `sport_kickdown.c` — Sport pedal map while the pedal is past the threshold in Drive.
@@ -122,7 +122,7 @@ Submodule of `espressif/esp-idf`. Empty in a fresh checkout. The README badge sa
 
 ## CAN rules
 
-`can_get()` reads a cache that never expires (`main/can/dbc/dbc.h`). Before an automation acts on that value, call `can_msg_fresh()`.
+`can_get()` reads a cache that never expires (`main/can/dbc/dbc.h`). Before an automation acts on that value, read it with `can_get_fresh()` (one lookup; `ESP_ERR_TIMEOUT` when older than the limit; limit 0 = three of the message's DBC periods) or call `can_msg_fresh()` first.
 
 Keep `used_messages.txt` decode rows tight. A `decode` row costs flash and, on this branch, is not forwarded.
 
@@ -133,9 +133,9 @@ On this branch the comma 3X USB line `C,1,7f0,<hex>` is `COMMA_status`. `can_man
 ## Open work
 
 1. **Pairing cancel: fixed, merged into daily as `28dca85` (2026-12-10).** `tesla_ble_request_disconnect` in `ST_CONNECTING` used to only call `ble_gap_conn_cancel()`, so a connect that won the race was accepted. Now it also advances the generation, sets `ST_IDLE` and fails the waiter (`ready_sem`, `connect_ok` false) without blocking the NimBLE host task; a late connect event is terminated as stale by the existing generation check. Ported from `1573450` on `fix/review-stale-state-and-pairing-cancel` (adapter hunk only; its filter hunk targets `main`'s bitmap and is not needed). Firmware build only; no host test covers the NimBLE adapter, on-car check: cancel a pairing while it is connecting.
-2. **Stale `can_get` gates, still open here.** `wiper_off.c` trusts `DAS_control.DAS_accState` and `DAS_status.DAS_autopilotState` with no `can_msg_fresh`. `signal_off.c` extends the blink hold from a lamp `can_get` that never expires. Gear already checks freshness.
+2. **Stale `can_get` gates: fixed for wiper-off and signal-off on branch `fix/automation-fresh-gates` (2026-12-10, not merged).** `wiper_off.c` reads `DAS_lssState` with `can_get_fresh(…, 0, …)` (three DBC periods, 1.5 s; recorded rate ≈485 ms) and now counts only LKA/ELK (2–3); upstream's `>= 2` also counted MONITOR, BLINDSPOT, ABORT and OFF (4–7). `signal_off.c` reads the lamp status younger than 1.5 s (`LAMP_FRESH_MS`): those frames come on change (≈0.35 s while blinking, ≈1 s otherwise), not at the DBC's 100 ms, so the DBC-period default would have broken it. Still plain `can_get` on car state (found by /code-review, pre-existing): door-unlatch EPB fallback (`vehicle_control.c` ≈230), `sport_kickdown.c` pedal/gear/PT map, `climate_keep.c` HVAC power/user present, `ac_swing.c` vent state, `vehicle_control.c` rear fan and mirror dip. Decide per site; check the real frame rate in a recording before using the DBC-period default.
 3. **High-beam touch** (`auto_high_beam.c`, the `#117` path) sends only when `VCFRONT_lightingJuniper` (`0x3F5`) and `DAS_bodyControls` are younger than 1 s. A car that never sends that Juniper message takes the "lighting or body controls unavailable" skip.
-4. **README** on this branch: badge 0.3.1, wiper line says "lane assist" (the code gates on Autosteer or TACC), hardware table says SPI 10 MHz (the code is 16).
+4. **README**: badge 0.3.2 and SPI 16 MHz on `fix/automation-fresh-gates` (not merged). The wiper line ("lane assist") matches the code, which gates on `DAS_lssState`.
 5. **USB log copy** (`usb_log.c`): boot line resend, lost-line count, the 2 ms lock wait, the 16 KB TX buffer and no bus 1 to the comma are on daily and verified on the car 2026-12-09 (`c0a16e0`: comma write drops ≈30× fewer). A few `buffer full` lines remain right after the comma's own restarts (its reader catching up); watch a longer drive. Bus 0 reaches the comma complete as `can3` (≈2,460 frames/s, no gaps beyond the car's and comma's own pauses), checked on the phone and again on the canlens-logs release copy 2026-12-09. See HANDOFF.md "c0a16e0 on the car".
 6. **Simplify group 3 leftovers** (firmware): NimBLE Service Changed, one idle mechanism for automations/injectors, timer SPI reads into the RX task. Deferred, not started; table in HANDOFF.md "Simplify status".
 7. A full image needs the `esp-idf` submodule and the ESP32-S3 toolchain. The README setup is macOS and Homebrew. Host tests are plain gcc.

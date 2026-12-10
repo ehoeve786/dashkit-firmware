@@ -151,8 +151,20 @@ static void slow_links_are_asked_again_but_not_forever(void)
     CHECK(!ble_conn_should_reask(80, BLE_REASK_MAX_TRIES, 100));
 }
 
+static void msys_guard_counts_the_packets_own_block(void)
+{
+    // A device with packets in flight leaves STREAM_MSYS_RESERVE blocks after its new packet has taken its own.
+    CHECK(ble_stream_msys_ok(STREAM_MSYS_RESERVE + STREAM_MSYS_PER_NOTIFY, true));
+    CHECK(!ble_stream_msys_ok(STREAM_MSYS_RESERVE + STREAM_MSYS_PER_NOTIFY - 1, true));
+    // One with nothing in flight may go down to STREAM_MSYS_MIN, so a backed-up phone cannot hold up the other.
+    CHECK(ble_stream_msys_ok(STREAM_MSYS_MIN + STREAM_MSYS_PER_NOTIFY, false));
+    CHECK(!ble_stream_msys_ok(STREAM_MSYS_MIN + STREAM_MSYS_PER_NOTIFY - 1, false));
+    CHECK(!ble_stream_msys_ok(0, false));
+}
+
 int main(void)
 {
+    msys_guard_counts_the_packets_own_block();
     slow_links_are_asked_again_but_not_forever();
     original_format_layout();
     primary_is_the_last_writable_subscriber();

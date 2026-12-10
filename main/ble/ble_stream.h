@@ -55,6 +55,16 @@ void ble_coalesce_remove(ble_coalesce_t *c, const bool packed[BLE_COALESCE_MAX])
 // it was last fast, and the last ask was at least BLE_REASK_GAP_S ago (no ping-pong with the phone).
 bool ble_conn_should_reask(uint16_t itvl, uint8_t tries, uint32_t since_last_ask_s);
 
+// Msys guard (ble_server.c): the stream leaves NimBLE's ATT pool (MSYS_1, which also carries every ATT response)
+// enough blocks that another phone's discovery never starves. A device with packets in flight (a link that is
+// behind) stops at STREAM_MSYS_RESERVE; one with none may go down to STREAM_MSYS_MIN, so a backed-up phone cannot
+// hold up the other one. Both count the blocks left after the new packet has taken its own STREAM_MSYS_PER_NOTIFY
+// (its ATT header; the payload stays in the device's stream pool).
+#define STREAM_MSYS_RESERVE    12
+#define STREAM_MSYS_MIN        4
+#define STREAM_MSYS_PER_NOTIFY 1
+bool ble_stream_msys_ok(int pool_free, bool in_flight);
+
 // One connected device, as the primary choice sees it.
 typedef struct {
     bool     receiver;   // encrypted and subscribed to the CAN stream

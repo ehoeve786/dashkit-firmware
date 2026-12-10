@@ -102,6 +102,11 @@ bool ble_conn_should_reask(uint16_t itvl, uint8_t tries, uint32_t since_last_ask
     return tries < BLE_REASK_MAX_TRIES && since_last_ask_s >= BLE_REASK_GAP_S;
 }
 
+bool ble_stream_msys_ok(int pool_free, bool in_flight)
+{
+    return pool_free - STREAM_MSYS_PER_NOTIFY >= (in_flight ? STREAM_MSYS_RESERVE : STREAM_MSYS_MIN);
+}
+
 void ble_coalesce_remove(ble_coalesce_t *c, const bool packed[BLE_COALESCE_MAX])
 {
     uint16_t w = 0;

@@ -153,18 +153,23 @@ static volatile uint8_t s_recv_idx;
 // pool it came from, once the packet has gone out, so a device whose link is behind (a phone in a call, an
 // iPhone's 30 ms connection interval) runs out of its own buffers and misses packets, instead of filling the
 // shared pool that the other device's packets and every ATT response need. Nobody waits for anybody.
-// A 512-byte notify goes to the controller as about 3 ACL fragments taken from NimBLE's shared msys pool, which
-// also carries every ATT response. 8 packets per device (5599e8a) let one streaming phone take all of it and
-// stalled the other phone's GATT discovery. Now the stream also leaves STREAM_MSYS_RESERVE msys blocks free (see
-// ble_server_notify_to), and sdkconfig.defaults sizes msys for 2 phones x STREAM_PKTS x 3 fragments plus that.
+// The payload stays in that block until it is sent, but NimBLE puts the ATT notify header in front of it in a block
+// of its own, from the msys pool its ATT packets come from: os_msys_get_pkthdr(0, ...) takes the first, smallest
+// pool (MSYS_1), and a packet that grows chains more blocks of that same pool. Every ATT response and prepared
+// write lives there too. The header block is held until the packet's first ACL fragment goes to the controller
+// (fragments come from NimBLE's one-block fragment pool and the VHCI transport copies and frees each at once), so
+// a notify costs STREAM_MSYS_PER_NOTIFY block whatever its size. 8 packets per device (5599e8a) stalled the other
+// phone's GATT discovery; the stream now leaves STREAM_MSYS_RESERVE blocks of that pool free (ble_stream_msys_ok),
+// and sdkconfig.defaults sizes MSYS_1 for 2 phones x STREAM_PKTS x STREAM_MSYS_PER_NOTIFY plus that.
 #define STREAM_PKTS     5                                         // packets per device in flight
-#define STREAM_MSYS_RESERVE 12                                    // msys blocks a backed-up device leaves free (ATT, GAP)
-#define STREAM_MSYS_MIN     4                                     // ... and a device with nothing in flight
 #define STREAM_LEADING  16                                        // room for the ATT, L2CAP and HCI headers
 #define STREAM_BLOCK    (sizeof(struct os_mbuf) + sizeof(struct os_mbuf_pkthdr) + STREAM_LEADING + 512)
 static os_membuf_t         s_stream_mem[MAX_CONNS][OS_MEMPOOL_SIZE(STREAM_PKTS, STREAM_BLOCK)];
 static struct os_mempool   s_stream_mp[MAX_CONNS];
 static struct os_mbuf_pool s_stream_pool[MAX_CONNS];
+// The msys pool NimBLE's ATT packets come from (MSYS_1), found at init from one such packet. os_msys_num_free()
+// sums every pool; MSYS_2 is idle in practice, so that total hid a drained MSYS_1.
+static struct os_mempool *s_att_mp;   // its mp_min_free is reset each minute (stream_stats_report)
 static uint16_t s_chr_val_handle;
 
 // A connection that has not established encryption within this time is dropped,
@@ -1122,6 +1127,13 @@ esp_err_t ble_server_init(void)
         ESP_LOGE(TAG, "nimble_port_init failed: %d", rc);
         return ESP_FAIL;
     }
+    struct os_mbuf *probe = ble_hs_mbuf_att_pkt();
+    if (!probe) {
+        ESP_LOGE(TAG, "msys: no ATT packet at init");
+        return ESP_FAIL;
+    }
+    s_att_mp = probe->om_omp->omp_pool;
+    os_mbuf_free_chain(probe);
     for (int i = 0; i < MAX_CONNS; i++) {
         if (os_mempool_init(&s_stream_mp[i], STREAM_PKTS, STREAM_BLOCK, s_stream_mem[i], "can_stream") != 0 ||
             os_mbuf_pool_init(&s_stream_pool[i], &s_stream_mp[i], STREAM_BLOCK, STREAM_PKTS) != 0) {
@@ -1176,8 +1188,10 @@ esp_err_t ble_server_init(void)
     // Set device name
     ble_svc_gap_device_name_set(DEVICE_NAME);
 
-    ESP_LOGI(TAG, "BLE GATT server initialized (msys %d blocks, %d free; stream %d packets per device, %d kept free)",
-             os_msys_count(), os_msys_num_free(), STREAM_PKTS, STREAM_MSYS_RESERVE);
+    ESP_LOGI(TAG, "BLE GATT server initialized (msys ATT pool %u blocks of %lu B, %u free; all pools %d blocks; "
+             "stream %d packets per device, %d kept free)", s_att_mp->mp_num_blocks,
+             (unsigned long)s_att_mp->mp_block_size, s_att_mp->mp_num_free, os_msys_count(), STREAM_PKTS,
+             STREAM_MSYS_RESERVE);
     return ESP_OK;
 }
 
@@ -1263,15 +1277,17 @@ static void stream_stats_report(void)
                     }
                 }
                 ESP_LOGI(TAG, "Stream handle=%d, last minute: %lu sent, %lu held back, %lu failed, %lu merged, "
-                         "%lu lost; interval %u ms, latency %u; msys %d/%d free", h, (unsigned long)min->sent,
-                         (unsigned long)min->refused, (unsigned long)min->failed, (unsigned long)merged,
-                         (unsigned long)overflow, itvl, lat, os_msys_num_free(), os_msys_count());
+                         "%lu lost; interval %u ms, latency %u; msys ATT pool %u/%u free (lowest %u), all %d/%d", h,
+                         (unsigned long)min->sent, (unsigned long)min->refused, (unsigned long)min->failed,
+                         (unsigned long)merged, (unsigned long)overflow, itvl, lat, s_att_mp->mp_num_free,
+                         s_att_mp->mp_num_blocks, s_att_mp->mp_min_free, os_msys_num_free(), os_msys_count());
             }
             *min = (stream_stats_t){ 0 };
         }
     }
     if (minute) {
         s_stats_min_s = t;
+        s_att_mp->mp_min_free = s_att_mp->mp_num_free;   // "lowest" covers one minute
     }
 }
 
@@ -1283,12 +1299,9 @@ bool ble_server_can_notify(const ble_receiver_t *r)
         return false;
     }
 
-    // Leave the shared msys pool enough for ATT responses: another phone's discovery must never starve. A device
-    // with packets already in flight (a link that is behind) stops at the reserve; one with none may still send
-    // while a few blocks are left, so a backed-up phone cannot hold up the other one.
+    // Leave NimBLE's ATT pool enough for ATT responses: another phone's discovery must never starve.
     int free = s_stream_mp[r->slot].mp_num_free;   // 0: this device's earlier packets are still waiting
-    int in_flight = STREAM_PKTS - free;
-    if (!free || os_msys_num_free() < (in_flight > 0 ? STREAM_MSYS_RESERVE : STREAM_MSYS_MIN)) {
+    if (!free || !ble_stream_msys_ok(s_att_mp->mp_num_free, free < STREAM_PKTS)) {
         s_stats[r->slot].refused++;
         return false;
     }

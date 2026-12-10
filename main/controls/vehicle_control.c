@@ -1,4 +1,5 @@
 #include "vehicle_control.h"
+#include "injector.h"
 #include "dbc.h"
 #include "automation_manager.h"
 #include "ble_server.h"
@@ -189,7 +190,7 @@ static void rear_fan_toggle(void)
     }
     s_rear_fan.follow = (can_follow_t){ 0 };
     s_rear_fan.target = target;
-    if (s_inject_task) xTaskNotifyGive(s_inject_task);
+    injector_wake(s_inject_task);
 }
 
 // DI_systemStatus and DI_speed arrive at 50-100 Hz while the drive inverter is
@@ -294,7 +295,7 @@ static void mirror_dip_toggle(void)
     s_mirror_dip.baseline = bus;
     s_mirror_dip.follow = (can_follow_t){ 0 };
     s_mirror_dip.target = target;
-    if (s_inject_task) xTaskNotifyGive(s_inject_task);
+    injector_wake(s_inject_task);
     ESP_LOGI(TAG, "mirror dip: %d -> %d", effective, target);
 }
 
@@ -336,11 +337,7 @@ static void inject_task(void *arg)
             s_mirror_dip.target = -1;
         }
         injector_step(&s_mirror_dip);
-        if (s_rear_fan.target >= 0 || s_mirror_dip.target >= 0) {
-            vTaskDelay(pdMS_TO_TICKS(INJECT_TICK_MS));
-        } else {
-            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);  // until a toggle sets a target
-        }
+        injector_wait(s_rear_fan.target >= 0 || s_mirror_dip.target >= 0, INJECT_TICK_MS);  // idle: until a toggle sets a target
     }
 }
 

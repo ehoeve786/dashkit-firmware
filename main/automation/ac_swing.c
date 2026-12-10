@@ -4,6 +4,7 @@
 // On/off is never persisted: swing only starts on an explicit toggle.
 
 #include "automation.h"
+#include "injector.h"
 #include "dbc.h"
 #include "vehicle_control.h"
 
@@ -177,7 +178,7 @@ static void toggle(void)
     }
     s_on_since_us = esp_timer_get_time();
     s_on = true;
-    if (s_task) xTaskNotifyGive(s_task);
+    injector_wake(s_task);
     ESP_LOGW(TAG, "ON");
 }
 
@@ -294,11 +295,7 @@ static void inject_task(void *arg)
             }
             can_frame_send(VENT_BUS, VENT_MSG, &f);
         }
-        if (s_on) {
-            vTaskDelay(pdMS_TO_TICKS(INJECT_MS));
-        } else {
-            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);  // until toggle() turns it on
-        }
+        injector_wait(s_on, INJECT_MS);  // off: until toggle() turns it on
     }
 }
 

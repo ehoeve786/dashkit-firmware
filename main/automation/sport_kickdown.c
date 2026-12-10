@@ -2,6 +2,7 @@
 // pedal is past the threshold in Drive.
 
 #include "automation.h"
+#include "injector.h"
 #include "dashkit_status.h"
 #include "dbc.h"
 #include "vehicle_control.h"
@@ -119,7 +120,7 @@ static void start_injection(double pedal_pct)
     dbc_counter_seed_from_bus(PT_BUS, PT_MSG);
     s_baseline = (int)map;
     s_active = true;
-    if (s_task) xTaskNotifyGive(s_task);
+    injector_wake(s_task);
     dashkit_status_set(DASHKIT_STATUS_KICKDOWN, true);
     ESP_LOGW(TAG, "START injection: pedal %.0f%% >= %u%%, car map=%d -> SPORT",
              pedal_pct, s_threshold_pct, s_baseline);
@@ -244,7 +245,7 @@ static void inject_task(void *arg)
         } else {
             count = 0;
             follow = (can_follow_t){ 0 };
-            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);  // until start_injection()
+            injector_idle();  // until start_injection()
             continue;
         }
         vTaskDelay(pdMS_TO_TICKS(INJECT_MS));

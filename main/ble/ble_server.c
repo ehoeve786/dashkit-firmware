@@ -159,9 +159,18 @@ static volatile uint8_t s_recv_idx;
 // write lives there too. The header block is held until the packet's first ACL fragment goes to the controller
 // (fragments come from NimBLE's one-block fragment pool and the VHCI transport copies and frees each at once), so
 // a notify costs STREAM_MSYS_PER_NOTIFY block whatever its size. 8 packets per device (5599e8a) stalled the other
-// phone's GATT discovery; the stream now leaves STREAM_MSYS_RESERVE blocks of that pool free (ble_stream_msys_ok),
-// and sdkconfig.defaults sizes MSYS_1 for 2 phones x STREAM_PKTS x STREAM_MSYS_PER_NOTIFY plus that.
-#define STREAM_PKTS     5                                         // packets per device in flight
+// phone's GATT discovery; the stream now leaves STREAM_MSYS_RESERVE blocks of that pool free, never fewer than
+// STREAM_MSYS_MIN (ble_stream_msys_ok), and sdkconfig.defaults sizes MSYS_1 for every connection streaming.
+_Static_assert(CONFIG_BT_NIMBLE_MSYS_1_BLOCK_COUNT >= STREAM_MSYS_NEEDED(MAX_CONNS),
+               "MSYS_1 too small for every connection streaming STREAM_PKTS packets plus the reserve "
+               "(an old sdkconfig keeps its count: delete it or set MSYS_1 in menuconfig)");
+// An ATT packet's leading space (ble_hs_mbuf_att_pkt: HCI 4 + L2CAP 4 + controller 4 + prepared write 5 + 1; 14
+// with legacy VHCI, so 18 is the larger).
+#define ATT_PKT_LEADING 18
+_Static_assert(STREAM_MSYS_MIN >= 2 * BLE_MSYS_BLOCKS(CONFIG_BT_NIMBLE_ATT_PREFERRED_MTU,
+                                                  CONFIG_BT_NIMBLE_MSYS_1_BLOCK_SIZE, sizeof(struct os_mbuf),
+                                                  sizeof(struct os_mbuf_pkthdr) + ATT_PKT_LEADING),
+               "the stream's floor must leave two full-MTU ATT responses in MSYS_1");
 #define STREAM_LEADING  16                                        // room for the ATT, L2CAP and HCI headers
 #define STREAM_BLOCK    (sizeof(struct os_mbuf) + sizeof(struct os_mbuf_pkthdr) + STREAM_LEADING + 512)
 static os_membuf_t         s_stream_mem[MAX_CONNS][OS_MEMPOOL_SIZE(STREAM_PKTS, STREAM_BLOCK)];
@@ -1189,9 +1198,9 @@ esp_err_t ble_server_init(void)
     ble_svc_gap_device_name_set(DEVICE_NAME);
 
     ESP_LOGI(TAG, "BLE GATT server initialized (msys ATT pool %u blocks of %lu B, %u free; all pools %d blocks; "
-             "stream %d packets per device, %d kept free)", s_att_mp->mp_num_blocks,
+             "stream %d packets per device, %d kept free, never below %d)", s_att_mp->mp_num_blocks,
              (unsigned long)s_att_mp->mp_block_size, s_att_mp->mp_num_free, os_msys_count(), STREAM_PKTS,
-             STREAM_MSYS_RESERVE);
+             STREAM_MSYS_RESERVE, STREAM_MSYS_MIN);
     return ESP_OK;
 }
 

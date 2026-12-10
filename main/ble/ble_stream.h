@@ -59,10 +59,21 @@ bool ble_conn_should_reask(uint16_t itvl, uint8_t tries, uint32_t since_last_ask
 // enough blocks that another phone's discovery never starves. A device with packets in flight (a link that is
 // behind) stops at STREAM_MSYS_RESERVE; one with none may go down to STREAM_MSYS_MIN, so a backed-up phone cannot
 // hold up the other one. Both count the blocks left after the new packet has taken its own STREAM_MSYS_PER_NOTIFY
-// (its ATT header; the payload stays in the device's stream pool).
+// (its ATT header; the payload stays in the device's stream pool). However many devices stream, the guard does not
+// send below STREAM_MSYS_MIN (best effort: the host task can allocate between the check and the notify), and
+// ble_server.c checks at compile time that this holds two full-MTU ATT packets (BLE_MSYS_BLOCKS; two devices
+// discovering at once) and that MSYS_1 holds STREAM_MSYS_NEEDED for every connection, so streaming devices only
+// meet the reserve when something else holds MSYS_1 blocks.
+#define STREAM_PKTS            5    // packets per device in flight (8 stalled Android's discovery in 0.3.2)
 #define STREAM_MSYS_RESERVE    12
-#define STREAM_MSYS_MIN        4
+#define STREAM_MSYS_MIN        11   // two 512-byte ATT responses (5 blocks of 128 B each) plus a small one
 #define STREAM_MSYS_PER_NOTIFY 1
+// MSYS_1 blocks for `devices` streaming devices to keep all their packets in flight with the reserve still free.
+#define STREAM_MSYS_NEEDED(devices) ((devices) * STREAM_PKTS * STREAM_MSYS_PER_NOTIFY + STREAM_MSYS_RESERVE)
+// Blocks a len-byte packet takes from an msys pool of block_size-byte blocks: each block starts with an os_mbuf
+// header (mbuf_hdr bytes), the first also holds first_hdr bytes of packet header and leading space.
+#define BLE_MSYS_BLOCKS(len, block_size, mbuf_hdr, first_hdr) \
+    (((len) + (first_hdr) + (block_size) - (mbuf_hdr) - 1) / ((block_size) - (mbuf_hdr)))
 bool ble_stream_msys_ok(int pool_free, bool in_flight);
 
 // One connected device, as the primary choice sees it.

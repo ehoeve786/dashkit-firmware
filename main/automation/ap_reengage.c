@@ -83,21 +83,15 @@ static void cooldown(ap_reengage_sm_t *sm, ap_reengage_why_t why)
     sm->was_active = false;
 }
 
-// True while ap is AVAILABLE, or a short UNAVAILABLE dip. Anything else stops.
-static bool track_ap(ap_reengage_sm_t *sm, int64_t now, int ap)
+// Armed and settle wait through UNAVAILABLE (1). Anything else stops.
+// *waiting is set when ap is 1, so the caller does not treat it as AVAILABLE.
+static bool ap_waiting(ap_reengage_sm_t *sm, int ap, bool *waiting)
 {
+    *waiting = false;
     if (ap < 0) { cooldown(sm, AP_WHY_STALE); return false; }
     if (ap_is_active(ap)) { cooldown(sm, AP_WHY_ACTIVE); return false; }
-    if (ap == 1) {
-        if (sm->glitch_us == 0) sm->glitch_us = now;
-        if (now - sm->glitch_us > (int64_t)AP_REENGAGE_GLITCH_MS * 1000) {
-            cooldown(sm, AP_WHY_AP);
-            return false;
-        }
-        return true;
-    }
+    if (ap == 1) { *waiting = true; return true; }
     if (ap != 2) { cooldown(sm, AP_WHY_AP); return false; }
-    sm->glitch_us = 0;
     return true;
 }
 
@@ -137,7 +131,9 @@ static int step_fire(ap_reengage_sm_t *sm, int64_t now, const ap_reengage_in_t *
     bool done = false;
     int gear;
     if (!in->stalk_tx_ok) { cooldown(sm, AP_WHY_TX); return 0; }
-    if (!track_ap(sm, now, in->ap)) return 0;
+    if (in->ap < 0) { cooldown(sm, AP_WHY_STALE); return 0; }
+    if (ap_is_active(in->ap)) { cooldown(sm, AP_WHY_ACTIVE); return 0; }
+    if (in->ap != 2) { cooldown(sm, AP_WHY_AP); return 0; }
     if (!gates(in, sm->turn, &why)) { cooldown(sm, why); return 0; }
     if (in->stalk != 0) { cooldown(sm, AP_WHY_STALK); return 0; }
     {
@@ -152,15 +148,15 @@ static int step_fire(ap_reengage_sm_t *sm, int64_t now, const ap_reengage_in_t *
 static int step_settle(ap_reengage_sm_t *sm, int64_t now, const ap_reengage_in_t *in)
 {
     ap_reengage_why_t why = AP_WHY_NONE;
-    int64_t dipped = sm->glitch_us;
+    bool waiting = false;
     if (now - sm->arm_us >= (int64_t)AP_REENGAGE_ARM_MS * 1000) { cooldown(sm, AP_WHY_TIMEOUT); return 0; }
-    if (!track_ap(sm, now, in->ap)) return 0;
-    if (dipped != 0 && sm->glitch_us == 0) sm->settle_us = now;
+    if (!ap_waiting(sm, in->ap, &waiting)) return 0;
     if (!gates(in, sm->turn, &why)) { cooldown(sm, why); return 0; }
-    if (in->stalk == sm->turn) { sm->st = AP_ST_ARMED; sm->glitch_us = 0; return 0; }
+    if (waiting) { sm->st = AP_ST_ARMED; return 0; }
+    if (in->stalk == sm->turn) { sm->st = AP_ST_ARMED; return 0; }
     if (in->stalk != 0) { cooldown(sm, AP_WHY_STALK); return 0; }
-    if (!lamps_off(in)) { sm->st = AP_ST_ARMED; sm->glitch_us = 0; return 0; }
-    if (in->ap == 2 && now - sm->settle_us >= (int64_t)AP_REENGAGE_SETTLE_MS * 1000) {
+    if (!lamps_off(in)) { sm->st = AP_ST_ARMED; return 0; }
+    if (now - sm->settle_us >= (int64_t)AP_REENGAGE_SETTLE_MS * 1000) {
         sm->st = AP_ST_FIRE;
         sm->fire_us = now;
         sm->glitch_us = 0;
@@ -172,11 +168,13 @@ static int step_settle(ap_reengage_sm_t *sm, int64_t now, const ap_reengage_in_t
 static int step_armed(ap_reengage_sm_t *sm, int64_t now, const ap_reengage_in_t *in)
 {
     ap_reengage_why_t why = AP_WHY_NONE;
+    bool waiting = false;
     if (now - sm->arm_us >= (int64_t)AP_REENGAGE_ARM_MS * 1000) { cooldown(sm, AP_WHY_TIMEOUT); return 0; }
-    if (!track_ap(sm, now, in->ap)) return 0;
+    if (!ap_waiting(sm, in->ap, &waiting)) return 0;
     if (!gates(in, sm->turn, &why)) { cooldown(sm, why); return 0; }
     if (in->stalk != 0 && in->stalk != sm->turn) { cooldown(sm, AP_WHY_STALK); return 0; }
-    if (in->ap == 2 && sm->glitch_us == 0 && blinker_off(in)) {
+    // Stay armed through UNAVAILABLE. Settle only once the blinker is off and ap is AVAILABLE.
+    if (!waiting && blinker_off(in)) {
         sm->st = AP_ST_SETTLE;
         sm->settle_us = now;
     }
@@ -189,6 +187,12 @@ static int step_watch(ap_reengage_sm_t *sm, int64_t now, const ap_reengage_in_t 
     if (ap_is_active(in->ap)) {
         sm->was_active = true;
         sm->glitch_us = 0;
+        return 0;
+    }
+    if (in->ap == 1 && sm->was_active && stalk_full(in->stalk)) {
+        // Lane change: arm now and wait for AVAILABLE. Do not give up at 1 s.
+        if (gates(in, in->stalk, &why)) enter_armed(sm, now, in->stalk);
+        else sm->was_active = false;
         return 0;
     }
     if (in->ap == 1 && sm->was_active) {
@@ -288,7 +292,7 @@ static void read_inputs(ap_reengage_in_t *in)
 // Last check before a frame that can also shift the car into Drive.
 static bool safe_to_pull(void)
 {
-    double gear, brake, kph;
+    double gear, brake, kph, ap;
     if (can_get_fresh(BUS_CH, "DI_systemStatus", "DI_gear", DI_FRESH_MS, &gear, false) != ESP_OK ||
         (int)gear != 4) {
         return false;
@@ -299,6 +303,10 @@ static bool safe_to_pull(void)
     }
     if (can_get_fresh(BUS_CH, "DI_speed", "DI_vehicleSpeed", DI_FRESH_MS, &kph, true) != ESP_OK ||
         kph < AP_REENGAGE_MIN_KPH || kph > 250.0) {
+        return false;
+    }
+    if (can_get_fresh(BUS_VEH, "DAS_status_39B", "DAS_autopilotState", DAS_FRESH_MS, &ap, false) != ESP_OK ||
+        (int)ap != 2) {
         return false;
     }
     return can_msg_fresh("SCCM_rightStalk", TX_FRESH_MS);

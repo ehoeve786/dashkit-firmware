@@ -153,15 +153,15 @@ static void test_drop_and_half(void)
 
     ap_reengage_sm_init(&sm);
     sm.mode = 1;
-    in = car(3, 4);
+    in = car(3, 0);
     go(&sm, 0, in);
     in.ap = 1;
     go(&sm, 10000, in);
-    in.ap = 1;
     go(&sm, 1200000, in);
     in.ap = 2;
+    in.stalk = 4;
     go(&sm, 1210000, in);
-    CHECK(sm.st == AP_ST_WATCH, "UNAVAILABLE held past one 0x39B period does not arm");
+    CHECK(sm.st == AP_ST_WATCH, "long UNAVAILABLE with no full detent does not arm");
 }
 
 static void test_gates(void)
@@ -358,12 +358,41 @@ static void test_aborts(void)
     go(&sm, t + 500000, in);
     CHECK(sm.st == AP_ST_COOLDOWN && go(&sm, t + 500000, in) == 0, "re-engage does not then auto-pull");
 
+    ap_reengage_sm_init(&sm);
+    sm.mode = 2;
+    in = car(3, 8);
+    go(&sm, 0, in);
+    in.ap = 1;
+    CHECK(go(&sm, 10000, in) == 0 && sm.st == AP_ST_ARMED, "full detent plus UNAVAILABLE arms");
+    CHECK(go(&sm, 1680000, in) == 0 && sm.st == AP_ST_ARMED, "1.67 s crossing stays armed");
+    in = car(2, 0);
+    CHECK(go(&sm, 1690000, in) == 0 && sm.st == AP_ST_SETTLE, "AVAILABLE after the blinker is off starts settle");
+    in.ap = 1;
+    CHECK(go(&sm, 1700000, in) == 0 && sm.st == AP_ST_ARMED, "UNAVAILABLE during settle waits again");
+    in.ap = 2;
+    CHECK(go(&sm, 1710000, in) == 0 && sm.st == AP_ST_SETTLE, "AVAILABLE restarts the settle");
+    CHECK(go(&sm, 2110000, in) == 3 && sm.st == AP_ST_FIRE, "then it fires");
+
     t = arm_at(&sm, 2, 4);
     in = car(1, 4);
-    go(&sm, t + 10000, in);
-    CHECK(sm.st == AP_ST_ARMED, "one short UNAVAILABLE sample while armed holds");
-    go(&sm, t + 1200000, in);
-    CHECK(sm.st == AP_ST_COOLDOWN && sm.why == AP_WHY_AP, "UNAVAILABLE that sticks disarms");
+    CHECK(go(&sm, t + 2000000, in) == 0 && sm.st == AP_ST_ARMED,
+          "2 s UNAVAILABLE while the blinker is on stays armed");
+    in = car(2, 0);
+    CHECK(go(&sm, t + 2100000, in) == 0 && sm.st == AP_ST_SETTLE, "blinker off and AVAILABLE starts settle");
+    CHECK(go(&sm, t + 2500000, in) == 3 && sm.st == AP_ST_FIRE, "then the pull");
+
+    t = arm_at(&sm, 1, 8);
+    in = car(1, 8);
+    CHECK(go(&sm, t + 19999000, in) == 0 && sm.st == AP_ST_ARMED, "still waiting just inside the arm window");
+    CHECK(go(&sm, t + 20000000, in) == 0 && sm.st == AP_ST_COOLDOWN && sm.why == AP_WHY_TIMEOUT,
+          "UNAVAILABLE through the arm window does not fire");
+
+    t = fire_at(&sm, 2, 4);
+    in = car(1, 0);
+    CHECK(go(&sm, t + 20000, in) == 0 && sm.st == AP_ST_COOLDOWN && sm.why == AP_WHY_AP,
+          "UNAVAILABLE during the pull aborts");
+    in = car(2, 0);
+    CHECK(go(&sm, t + 320000, in) == 0 && sm.st == AP_ST_COOLDOWN, "aborted pull sends nothing further");
 
     t = arm_at(&sm, 2, 4);
     in = car(1, 0);

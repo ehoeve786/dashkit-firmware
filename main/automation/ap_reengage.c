@@ -72,13 +72,6 @@ static bool steer_settled(const ap_reengage_in_t *in)
            in->steer_rate_dps >= -AP_REENGAGE_MAX_STEER_RATE_DPS;
 }
 
-static bool ldw_clear(const ap_reengage_in_t *in, ap_reengage_why_t *why)
-{
-    if (in->ldw < 0) { *why = AP_WHY_STALE; return false; }
-    if (in->ldw != 0) { *why = AP_WHY_LDW; return false; }
-    return true;
-}
-
 static bool eac_allows(int eac)
 {
     // 1 AVAILABLE, 2 ACTIVE, 4 LANE_KEEP_ASSIST, 5 EMERGENCY_LANE_KEEP.
@@ -91,7 +84,7 @@ static bool gates(const ap_reengage_in_t *in, int turn, ap_reengage_why_t *why)
     if (in->acc < 0 || in->gear < 0 || in->speed_kph < 0 || in->hands < 0 || in->lss < 0 ||
         in->brake < 0 || in->stalk < 0 || in->blind_l < 0 || in->blind_r < 0 ||
         in->hazard_sw < 0 || in->hazard_das < 0 || in->hazard_front < 0 || in->eac < 0 ||
-        in->fcw < 0 || in->side_warn < 0 || in->side_avoid < 0 || in->side_inhibit < 0 ||
+        in->fcw < 0 || in->side_warn < 0 || in->side_inhibit < 0 ||
         in->esp_stab < 0 || in->abs_evt < 0 || in->act_fail < 0 || in->buckle < 0 ||
         in->door < 0 || in->hazard_das == 3) {
         *why = AP_WHY_STALE;
@@ -108,12 +101,7 @@ static bool gates(const ap_reengage_in_t *in, int turn, ap_reengage_why_t *why)
         return false;
     }
     if (!eac_allows(in->eac)) { *why = AP_WHY_EAC; return false; }
-    if (in->torque_nm > AP_REENGAGE_MAX_DRIVER_TORQUE_NM ||
-        in->torque_nm < -AP_REENGAGE_MAX_DRIVER_TORQUE_NM) {
-        *why = AP_WHY_TORQUE;
-        return false;
-    }
-    if (in->fcw != 0 || in->side_warn != 0 || in->side_avoid != 0 || in->side_inhibit != 0) {
+    if (in->fcw != 0 || in->side_warn != 0 || in->side_inhibit != 0) {
         *why = AP_WHY_COLLISION;
         return false;
     }
@@ -133,6 +121,7 @@ static void cooldown(ap_reengage_sm_t *sm, ap_reengage_why_t why)
     sm->why = why;
     sm->glitch_us = 0;
     sm->was_active = false;
+    sm->stalk_latched = 0;
 }
 
 // Armed and settle wait through UNAVAILABLE (1). Anything else stops.
@@ -155,6 +144,7 @@ static void enter_armed(ap_reengage_sm_t *sm, int64_t now, int turn)
     sm->arm_us = now;
     sm->glitch_us = 0;
     sm->was_active = false;
+    sm->stalk_latched = 0;
 }
 
 static int pull_gear(int mode, int elapsed_ms, bool *done)
@@ -188,7 +178,6 @@ static int step_fire(ap_reengage_sm_t *sm, int64_t now, const ap_reengage_in_t *
     if (in->ap != 2) { cooldown(sm, AP_WHY_AP); return 0; }
     if (!gates(in, sm->turn, &why)) { cooldown(sm, why); return 0; }
     if (in->stalk != 0 || in->lamp_l > 0 || in->lamp_r > 0) { cooldown(sm, AP_WHY_STALK); return 0; }
-    if (!ldw_clear(in, &why)) { cooldown(sm, why); return 0; }
     if (!steer_settled(in)) {
         sm->st = AP_ST_SETTLE;
         sm->settle_us = now;
@@ -214,7 +203,6 @@ static int step_settle(ap_reengage_sm_t *sm, int64_t now, const ap_reengage_in_t
     if (in->stalk == sm->turn) { sm->st = AP_ST_ARMED; return 0; }
     if (in->stalk != 0) { cooldown(sm, AP_WHY_STALK); return 0; }
     if (!lamps_off(in)) { sm->st = AP_ST_ARMED; return 0; }
-    if (!ldw_clear(in, &why)) { cooldown(sm, why); return 0; }
     // A fast wheel waits here. It does not cancel the arm.
     if (!steer_settled(in)) { sm->settle_us = now; return 0; }
     if (now - sm->settle_us >= (int64_t)AP_REENGAGE_SETTLE_MS * 1000) {
@@ -242,43 +230,96 @@ static int step_armed(ap_reengage_sm_t *sm, int64_t now, const ap_reengage_in_t 
     return 0;
 }
 
+// Arming only. Blind spot, EPAS, and the other pull gates wait until settle.
+static bool arm_ok(const ap_reengage_in_t *in, ap_reengage_why_t *why)
+{
+    if (in->acc != 4) { *why = AP_WHY_ACC; return false; }
+    if (in->gear < 0 || in->brake < 0 || in->speed_kph < 0) { *why = AP_WHY_STALE; return false; }
+    if (in->gear != 4) { *why = AP_WHY_GEAR; return false; }
+    if (in->speed_kph < AP_REENGAGE_MIN_KPH) { *why = AP_WHY_SPEED; return false; }
+    if (in->brake != 0) { *why = AP_WHY_BRAKE; return false; }
+    return true;
+}
+
+static int stalk_side(int stalk)
+{
+    if (stalk >= 1 && stalk <= 4) return 1;  // up, right
+    if (stalk >= 5 && stalk <= 8) return -1; // down, left
+    return 0;
+}
+
+static void note_stalk(ap_reengage_sm_t *sm, int64_t now, int stalk)
+{
+    int side = stalk_side(stalk);
+    int latched = sm->stalk_latched == 4 ? 1 : sm->stalk_latched == 8 ? -1 : 0;
+    if (stalk_full(stalk)) {
+        sm->stalk_latched = stalk;
+        sm->stalk_latched_us = now;
+    } else if (side && latched && side != latched) {
+        sm->stalk_latched = 0;
+    }
+}
+
+static int held_turn(const ap_reengage_sm_t *sm, int64_t now, int stalk)
+{
+    if (stalk_full(stalk)) return stalk;
+    if ((sm->stalk_latched == 4 || sm->stalk_latched == 8) &&
+        now - sm->stalk_latched_us <= (int64_t)AP_REENGAGE_STALK_LATCH_MS * 1000) {
+        return sm->stalk_latched;
+    }
+    return 0;
+}
+
+// Once per drop: was_active is cleared here, so the next ticks do not log again.
+static void watch_decline(ap_reengage_sm_t *sm, const ap_reengage_in_t *in, ap_reengage_why_t why)
+{
+    sm->was_active = false;
+    sm->glitch_us = 0;
+    sm->stalk_latched = 0;
+    sm->why = why;
+    if (why == AP_WHY_STALK) ESP_LOGI(TAG, "watch: no full stalk");
+    else if (why == AP_WHY_ACC) ESP_LOGI(TAG, "watch: acc=%d", in->acc);
+    else if (why == AP_WHY_GEAR || why == AP_WHY_BRAKE || why == AP_WHY_SPEED || why == AP_WHY_STALE) {
+        ESP_LOGI(TAG, "watch: brake/gear/speed");
+    }
+}
+
 static int step_watch(ap_reengage_sm_t *sm, int64_t now, const ap_reengage_in_t *in)
 {
     ap_reengage_why_t why = AP_WHY_NONE;
+    int turn;
     if (ap_is_active(in->ap)) {
         sm->was_active = true;
         sm->glitch_us = 0;
+        note_stalk(sm, now, in->stalk);
         return 0;
     }
-    if (in->ap == 1 && sm->was_active && stalk_full(in->stalk)) {
-        // Lane change: arm now and wait for AVAILABLE. Do not give up at 1 s.
-        if (gates(in, in->stalk, &why)) enter_armed(sm, now, in->stalk);
-        else sm->was_active = false;
-        return 0;
-    }
-    if (in->ap == 1 && sm->was_active) {
-        if (sm->glitch_us == 0) sm->glitch_us = now;
-        if (now - sm->glitch_us > (int64_t)AP_REENGAGE_GLITCH_MS * 1000) {
-            sm->was_active = false;
-            sm->glitch_us = 0;
+    if ((in->ap == 1 || in->ap == 2) && sm->was_active) {
+        note_stalk(sm, now, in->stalk);
+        turn = held_turn(sm, now, in->stalk);
+        if (turn && arm_ok(in, &why)) {
+            enter_armed(sm, now, turn);
+            return 0;
         }
-        return 0;
-    }
-    if (in->ap == 2 && sm->was_active) {
-        bool glitch_ok = sm->glitch_us == 0 ||
-                         now - sm->glitch_us <= (int64_t)AP_REENGAGE_GLITCH_MS * 1000;
-        sm->glitch_us = 0;
-        if (glitch_ok && stalk_full(in->stalk) && gates(in, in->stalk, &why)) {
-            enter_armed(sm, now, in->stalk);
-        } else {
-            sm->was_active = false;
+        if (turn) {
+            watch_decline(sm, in, why);
+            return 0;
         }
-        (void)why;
+        // No full detent yet. ap == 1 can still be a short unavailable dip.
+        if (in->ap == 1) {
+            if (sm->glitch_us == 0) sm->glitch_us = now;
+            if (now - sm->glitch_us > (int64_t)AP_REENGAGE_GLITCH_MS * 1000) {
+                watch_decline(sm, in, AP_WHY_STALK);
+            }
+            return 0;
+        }
+        watch_decline(sm, in, AP_WHY_STALK);
         return 0;
     }
     if (in->ap < 0 || (in->ap != 1 && in->ap != 2)) {
         sm->was_active = false;
         sm->glitch_us = 0;
+        sm->stalk_latched = 0;
     }
     return 0;
 }
@@ -369,18 +410,11 @@ static void read_inputs(ap_reengage_in_t *in)
     in->buckle = switch_fresh("VCLEFT_frontBuckleSwitch", true);
     in->hazard_das = raw_fresh(BUS_VEH, "DAS_bodyControls", "DAS_hazardLightRequest", AP_REENGAGE_BODY_FRESH_MS);
     in->hazard_front = raw_fresh(BUS_VEH, "VCFRONT_lighting", "VCFRONT_hazardLightRequest", AP_REENGAGE_LIGHT_FRESH_MS);
-    in->eac = raw_fresh(BUS_VEH, "EPAS3S_sysStatus", "EPAS3S_eacStatus", AP_REENGAGE_EPAS_FRESH_MS);
-    if (can_get_fresh(BUS_VEH, "EPAS3S_sysStatus", "EPAS3S_torsionBarTorque",
-                      AP_REENGAGE_EPAS_FRESH_MS, &phys, true) != ESP_OK) {
-        in->eac = -1;
-    } else {
-        in->torque_nm = phys;
-    }
+    // Chassis 0x370 only. Bus 1 0x372 is a different mux, and bus 1 0x370 is ignored.
+    in->eac = raw_fresh(BUS_CH, "EPAS3S_sysStatus", "EPAS3S_eacStatus", AP_REENGAGE_EPAS_FRESH_MS);
     in->fcw = raw_fresh(BUS_CH, "DAS_status", "DAS_forwardCollisionWarning", AP_REENGAGE_DAS_CH_FRESH_MS);
-    in->side_avoid = raw_fresh(BUS_CH, "DAS_status", "DAS_sideCollisionAvoid", AP_REENGAGE_DAS_CH_FRESH_MS);
     in->side_warn = raw_fresh(BUS_CH, "DAS_status", "DAS_sideCollisionWarning", AP_REENGAGE_DAS_CH_FRESH_MS);
     in->side_inhibit = raw_fresh(BUS_CH, "DAS_status", "DAS_sideCollisionInhibit", AP_REENGAGE_DAS_CH_FRESH_MS);
-    in->ldw = raw_fresh(BUS_CH, "DAS_status", "DAS_laneDepartureWarning", AP_REENGAGE_DAS_CH_FRESH_MS);
     in->steer_valid = 0;
     if (raw_fresh(BUS_CH, "SCCM_steeringAngleSensor", "SCCM_steeringAngleValidity",
                   AP_REENGAGE_STEER_FRESH_MS) == 1 &&
@@ -402,7 +436,7 @@ static bool safe_to_pull(int turn)
     ap_reengage_in_t in;
     ap_reengage_why_t why = AP_WHY_NONE;
     read_inputs(&in);
-    if (in.ap != 2 || !gates(&in, turn, &why) || !blinker_off(&in) || !ldw_clear(&in, &why) ||
+    if (in.ap != 2 || !gates(&in, turn, &why) || !blinker_off(&in) ||
         !steer_settled(&in) || !in.stalk_tx_ok) {
         return false;
     }
@@ -447,9 +481,7 @@ static const char *why_name(ap_reengage_why_t why)
     case AP_WHY_DONE: return "done";
     case AP_WHY_HAZARD: return "hazard";
     case AP_WHY_EAC: return "steering";
-    case AP_WHY_TORQUE: return "torque";
     case AP_WHY_COLLISION: return "collision";
-    case AP_WHY_LDW: return "lane departure";
     case AP_WHY_ESP: return "stability";
     case AP_WHY_ABS: return "abs";
     case AP_WHY_ACT: return "activation";

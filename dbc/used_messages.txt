@@ -69,5 +69,5 @@ VCLEFT_liftgateStatus     1 filter  # app: powered trunk state (mux 0) + positio
 UI_ambientLightingCtrls   1 filter  # app: interior strip RGB / brightness / section mask (0x679)
 VCFRONT_lightingJuniper  1 decode  # high-beam touch: current high-beam control state
 VCFRONT_lighting         1 decode 250  # ap re-engage: VCFRONT_hazardLightRequest on bus 1. Measured ~249 ms (DBC says 100)
-EPAS3S_sysStatus         1 decode 60   # ap re-engage: 0x372 on bus 1. 0x370 on bus 0 is SCS_alertMatrix2, not EPAS. Measured ~60 ms (DBC says 10)
+EPAS3S_sysStatus         0 decode      # ap re-engage: 0x370 on bus 0 (~100 Hz). 0x372 on bus 1 is a different mux. eac only
 ESP_status               0 decode      # ap re-engage: ESP_stabilityControlSts2 and ESP_absBrakeEvent2. Bus 0 only. DBC cycle 20 ms

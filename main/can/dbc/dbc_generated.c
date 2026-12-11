@@ -445,7 +445,7 @@ const dbc_signal_t g_dbc_signals[DBC_SIGNAL_COUNT] = {
     { "VCFRONT_simLatchingStalk", 59, 2, 0, 0, 1.0, 0.0, -1, -1 },
     { "VCFRONT_lowBeamsOnForDRL", 61, 1, 0, 0, 1.0, 0.0, -1, -1 },
     { "VCFRONT_lowBeamsCalibrated", 62, 1, 0, 0, 1.0, 0.0, -1, -1 },
-    // ---- EPAS3S_sysStatus (0x372) ----
+    // ---- EPAS3S_sysStatus (0x370) ----
     { "EPAS3S_steeringRackForce", 0, 10, 0, 1, 50.0, -25575.0, -1, -1 },
     { "EPAS3S_steeringFault", 2, 1, 0, 0, 1.0, 0.0, -1, -1 },
     { "EPAS3S_steeringReduced", 3, 1, 0, 0, 1.0, 0.0, -1, -1 },
@@ -513,19 +513,19 @@ const dbc_message_t g_dbc_messages[DBC_MESSAGE_COUNT] = {
     { "VCLEFT_doorStatus", 0x102, 8, 1, 367, 20, DBC_CKSUM_NONE, -1, -1, 100 },
     { "VCFRONT_lightingJuniper", 0x3F5, 8, 1, 387, 1, DBC_CKSUM_NONE, -1, -1, 0 },
     { "VCFRONT_lighting", 0x3F1, 8, 1, 388, 28, DBC_CKSUM_NONE, -1, -1, 250 },
-    { "EPAS3S_sysStatus", 0x372, 8, 1, 416, 12, DBC_CKSUM_TESLA_BYTESUM, 427, 425, 60 },
+    { "EPAS3S_sysStatus", 0x370, 8, 0, 416, 12, DBC_CKSUM_TESLA_BYTESUM, 427, 425, 10 },
     { "ESP_status", 0x145, 8, 0, 428, 24, DBC_CKSUM_TESLA_BYTESUM, 428, 429, 20 },
 };
 
 static const uint16_t hw_filter_bus0_ids[] = {
-    0x129, 0x118, 0x257, 0x399, 0x2B9, 0x389, 0x25D, 0x145,
+    0x129, 0x118, 0x257, 0x399, 0x2B9, 0x389, 0x25D, 0x370, 0x145,
 };
 static const uint16_t hw_filter_bus1_ids[] = {
-    0x249, 0x229, 0x39B, 0x3C2, 0x3E9, 0x3DF, 0x273, 0x3B3, 0x333, 0x347, 0x2F3, 0x334, 0x253, 0x1F9, 0x288, 0x228, 0x3E2, 0x3E3, 0x2E1, 0x352, 0x252, 0x132, 0x332, 0x3B6, 0x405, 0x219, 0x102, 0x103, 0x142, 0x679, 0x3F5, 0x3F1, 0x372,
+    0x249, 0x229, 0x39B, 0x3C2, 0x3E9, 0x3DF, 0x273, 0x3B3, 0x333, 0x347, 0x2F3, 0x334, 0x253, 0x1F9, 0x288, 0x228, 0x3E2, 0x3E3, 0x2E1, 0x352, 0x252, 0x132, 0x332, 0x3B6, 0x405, 0x219, 0x102, 0x103, 0x142, 0x679, 0x3F5, 0x3F1,
 };
 const dbc_hw_filter_set_t g_dbc_hw_filters[DBC_HW_FILTER_BUS_COUNT] = {
-    { hw_filter_bus0_ids, 8 },
-    { hw_filter_bus1_ids, 33 },
+    { hw_filter_bus0_ids, 9 },
+    { hw_filter_bus1_ids, 32 },
 };
 
 static const uint16_t app_filter_bus0_ids[] = {

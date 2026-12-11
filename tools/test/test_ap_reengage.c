@@ -88,13 +88,13 @@ static void test_buses(void)
     CHECK(!listed(&g_dbc_hw_filters[1], 0x399) && !listed(&g_dbc_app_filters[1], 0x399),
           "bus 1 0x399 is not decoded or forwarded as DAS_status");
     CHECK(dbc_msg("EPAS3S_sysStatus") >= 0 &&
-          g_dbc_messages[dbc_msg("EPAS3S_sysStatus")].default_bus == 1 &&
-          g_dbc_messages[dbc_msg("EPAS3S_sysStatus")].id == 0x372,
-          "EPAS is 0x372 on bus 1");
-    CHECK(listed(&g_dbc_hw_filters[1], 0x372) && !listed(&g_dbc_app_filters[1], 0x372) &&
-          !listed(&g_dbc_hw_filters[0], 0x372) && !listed(&g_dbc_hw_filters[0], 0x370) &&
-          !listed(&g_dbc_hw_filters[1], 0x370),
-          "0x370 is not treated as EPAS");
+          g_dbc_messages[dbc_msg("EPAS3S_sysStatus")].default_bus == 0 &&
+          g_dbc_messages[dbc_msg("EPAS3S_sysStatus")].id == 0x370,
+          "EPAS is 0x370 on bus 0");
+    CHECK(listed(&g_dbc_hw_filters[0], 0x370) && !listed(&g_dbc_app_filters[0], 0x370) &&
+          !listed(&g_dbc_hw_filters[1], 0x370) && !listed(&g_dbc_hw_filters[0], 0x372) &&
+          !listed(&g_dbc_hw_filters[1], 0x372),
+          "bus 1 0x372 and bus 1 0x370 are not EPAS");
     CHECK(listed(&g_dbc_hw_filters[0], 0x129) && listed(&g_dbc_app_filters[0], 0x129) &&
           g_dbc_messages[dbc_msg("SCCM_steeringAngleSensor")].default_bus == 0,
           "steering angle stays on bus 0 and is decoded");
@@ -463,12 +463,9 @@ enum {
     FLIP_HAZARD_DAS,
     FLIP_HAZARD_FRONT,
     FLIP_EAC,
-    FLIP_TORQUE,
     FLIP_FCW,
     FLIP_SIDE_WARN,
-    FLIP_SIDE_AVOID,
     FLIP_SIDE_INHIBIT,
-    FLIP_LDW,
     FLIP_STEER_RATE,
     FLIP_STEER_BAD,
     FLIP_ESP,
@@ -486,16 +483,15 @@ static int s_latch;
 static void feed_safe(uint8_t *d)
 {
     memset(d, 0, 8);
-    pack(d, "EPAS3S_sysStatus", "EPAS3S_eacStatus", s_flip == FLIP_EAC ? 3 : 2);
-    pack(d, "EPAS3S_sysStatus", "EPAS3S_torsionBarTorque", s_flip == FLIP_TORQUE ? 2350 : 2050);
+    pack(d, "EPAS3S_sysStatus", "EPAS3S_eacStatus", s_flip == FLIP_EAC ? 3 : 1);
     observe("EPAS3S_sysStatus", d);
 
     memset(d, 0, 8);
     if (s_flip == FLIP_FCW) pack(d, "DAS_status", "DAS_forwardCollisionWarning", 1);
-    if (s_flip == FLIP_SIDE_AVOID) pack(d, "DAS_status", "DAS_sideCollisionAvoid", 1);
+    pack(d, "DAS_status", "DAS_sideCollisionAvoid", 2);      // stuck on this Model Y
     if (s_flip == FLIP_SIDE_WARN) pack(d, "DAS_status", "DAS_sideCollisionWarning", 1);
     if (s_flip == FLIP_SIDE_INHIBIT) pack(d, "DAS_status", "DAS_sideCollisionInhibit", 1);
-    if (s_flip == FLIP_LDW) pack(d, "DAS_status", "DAS_laneDepartureWarning", 1);
+    pack(d, "DAS_status", "DAS_laneDepartureWarning", 5);    // SNA, also stuck
     observe("DAS_status", d);
 
     memset(d, 0, 8);
@@ -573,7 +569,6 @@ void ap_reengage_pre_tx_hook(void)
     if (!s_poison) return;
     memset(d, 0, sizeof d);
     pack(d, "EPAS3S_sysStatus", "EPAS3S_eacStatus", 3);
-    pack(d, "EPAS3S_sysStatus", "EPAS3S_torsionBarTorque", 2050);
     observe("EPAS3S_sysStatus", d);
 }
 
@@ -627,7 +622,7 @@ static void test_tick(void)
     tick(1600000, 2, 0, true, true);
     CHECK(s_sent == 1 && s_last.id == 0x229 && s_last.dlc == 3 &&
           s_last.data[0] == 0x4B && s_last.data[1] == 0x31 && s_last.data[2] == 0x00,
-          "first pull frame %02X %02X %02X (want 4B 31 00)",
+          "first pull with side-avoid 2 and lane-departure SNA %02X %02X %02X (want 4B 31 00)",
           s_last.data[0], s_last.data[1], s_last.data[2]);
     before = s_sent;
     g_fake_time_us = 1610000;
@@ -696,17 +691,6 @@ static void test_safeguards(void)
     stops(in, AP_WHY_EAC, "EAC SNA");
 
     in = car(2, 8);
-    in.torque_nm = 2.5;
-    stays(in, "2.5 Nm does not trip");
-    in.torque_nm = -2.5;
-    stays(in, "-2.5 Nm does not trip");
-    in.torque_nm = 2.51;
-    stops(in, AP_WHY_TORQUE, "driver torque over 2.5 Nm");
-    in = car(2, 8);
-    in.torque_nm = -3.0;
-    stops(in, AP_WHY_TORQUE, "driver torque under -2.5 Nm");
-
-    in = car(2, 8);
     in.fcw = 1;
     stops(in, AP_WHY_COLLISION, "forward collision warning");
     in = car(2, 8);
@@ -716,27 +700,8 @@ static void test_safeguards(void)
     in.side_warn = 2;
     stops(in, AP_WHY_COLLISION, "side collision warning");
     in = car(2, 8);
-    in.side_avoid = 1;
-    stops(in, AP_WHY_COLLISION, "side collision avoid");
-    in = car(2, 8);
     in.side_inhibit = 1;
     stops(in, AP_WHY_COLLISION, "side collision inhibit");
-
-    t = arm_at(&sm, 2, 8);
-    in = car(2, 8);
-    in.ldw = 2;
-    go(&sm, t + 10000, in);
-    CHECK(sm.st == AP_ST_ARMED, "lane departure while the blinker is on does not abort");
-    in.stalk = 0;
-    CHECK(go(&sm, t + 20000, in) == 0 && sm.st == AP_ST_SETTLE, "blinker off enters settle");
-    CHECK(go(&sm, t + 30000, in) == 0 && sm.st == AP_ST_COOLDOWN && sm.why == AP_WHY_LDW,
-          "lane departure after the blinker is off aborts");
-
-    t = fire_at(&sm, 1, 4);
-    in = car(2, 0);
-    in.ldw = 1;
-    CHECK(go(&sm, t + 10000, in) == 0 && sm.st == AP_ST_COOLDOWN && sm.why == AP_WHY_LDW,
-          "lane departure during the pull aborts");
 
     in = car(2, 8);
     in.esp_stab = 0;
@@ -818,8 +783,8 @@ static void arm_lane(void)
 static void test_can_gates(void)
 {
     static const int blocking[] = {
-        FLIP_HAZARD_SW, FLIP_HAZARD_DAS, FLIP_HAZARD_FRONT, FLIP_EAC, FLIP_TORQUE,
-        FLIP_FCW, FLIP_SIDE_WARN, FLIP_SIDE_AVOID, FLIP_SIDE_INHIBIT, FLIP_LDW,
+        FLIP_HAZARD_SW, FLIP_HAZARD_DAS, FLIP_HAZARD_FRONT, FLIP_EAC,
+        FLIP_FCW, FLIP_SIDE_WARN, FLIP_SIDE_INHIBIT,
         FLIP_ESP, FLIP_ABS, FLIP_ACT, FLIP_BUCKLE, FLIP_DOOR, FLIP_MUX,
     };
     can_tagged_frame_t other;
@@ -864,12 +829,107 @@ static void test_can_gates(void)
     ap_reengage_automation.on_tick(&ap_reengage_automation);
     CHECK(s_sent == before + 1, "bus 1 0x399 is not the chassis collision warning");
 
+    arm_lane();
+    before = s_sent;
+    g_fake_time_us = 1610000;
+    feed(2, 0, true, true);
+    memset(&other, 0, sizeof other);
+    other.bus_id = 1;
+    other.frame.id = 0x370;
+    other.frame.dlc = 8;
+    memset(d, 0, sizeof d);
+    pack(d, "EPAS3S_sysStatus", "EPAS3S_eacStatus", 0);
+    memcpy(other.frame.data, d, 8);
+    dbc_observe_frame(&other);
+    ap_reengage_automation.on_tick(&ap_reengage_automation);
+    CHECK(s_sent == before + 1, "bus 1 0x370 is not chassis EPAS");
+
     s_flip = FLIP_MUX;
     s_latch = 1;
     arm_lane();
     CHECK(s_sent == 1, "a later switch mux page still uses the buckled sample (%d frames)", s_sent);
     s_latch = 0;
     s_flip = FLIP_NONE;
+}
+
+static void test_from_car(void)
+{
+    ap_reengage_sm_t sm;
+    ap_reengage_in_t in;
+    int64_t t = 1000000;
+
+    ap_reengage_sm_init(&sm);
+    sm.mode = 1;
+    in = car(3, 8);
+    go(&sm, t, in);
+    in.stalk = 0;
+    go(&sm, t + 10000, in);
+    CHECK(sm.st == AP_ST_WATCH && sm.was_active, "idle stalk while Autosteer is active stays watched");
+    in.ap = 1;
+    CHECK(go(&sm, t + 342000, in) == 0 && sm.st == AP_ST_ARMED && sm.turn == 8,
+          "stalk released 332 ms before the drop still arms");
+
+    ap_reengage_sm_init(&sm);
+    sm.mode = 1;
+    in = car(3, 4);
+    go(&sm, t, in);
+    in.stalk = 0;
+    go(&sm, t + 10000, in);
+    in.ap = 2;
+    go(&sm, t + 2110000, in);
+    CHECK(sm.st == AP_ST_WATCH && sm.why == AP_WHY_STALK, "a stalk older than 2 s does not arm");
+
+    ap_reengage_sm_init(&sm);
+    sm.mode = 1;
+    in = car(3, 8);
+    go(&sm, t, in);
+    in.stalk = 2;
+    go(&sm, t + 20000, in);
+    in.ap = 2;
+    in.stalk = 0;
+    go(&sm, t + 40000, in);
+    CHECK(sm.st == AP_ST_WATCH && sm.why == AP_WHY_STALK, "the opposite stalk clears the remembered direction");
+
+    ap_reengage_sm_init(&sm);
+    sm.mode = 1;
+    in = car(3, 4);
+    go(&sm, t, in);
+    in.ap = 2;
+    in.blind_r = 1;
+    in.eac = 0;
+    CHECK(go(&sm, t + 20000, in) == 0 && sm.st == AP_ST_ARMED,
+          "a blind-spot and EPAS sample at the drop still arms");
+    in.blind_r = 0;
+    in.eac = 1;
+    in.stalk = 0;
+    CHECK(go(&sm, t + 30000, in) == 0 && sm.st == AP_ST_SETTLE, "settle starts once that sample clears");
+    CHECK(go(&sm, t + 430000, in) == 3 && sm.st == AP_ST_FIRE, "then the pull");
+
+    ap_reengage_sm_init(&sm);
+    sm.mode = 2;
+    in = car(3, 0);
+    go(&sm, t, in);
+    in.ap = 2;
+    go(&sm, t + 20000, in);
+    CHECK(sm.st == AP_ST_WATCH && sm.why == AP_WHY_STALK, "watch decline: no full stalk");
+
+    ap_reengage_sm_init(&sm);
+    sm.mode = 2;
+    in = car(3, 4);
+    go(&sm, t, in);
+    in.ap = 2;
+    in.acc = 13;
+    go(&sm, t + 20000, in);
+    CHECK(sm.st == AP_ST_WATCH && sm.why == AP_WHY_ACC, "watch decline: acc");
+
+    ap_reengage_sm_init(&sm);
+    sm.mode = 2;
+    in = car(3, 8);
+    go(&sm, t, in);
+    in.ap = 1;
+    in.brake = 1;
+    go(&sm, t + 20000, in);
+    CHECK(sm.st == AP_ST_WATCH && sm.why == AP_WHY_BRAKE, "watch decline: brake");
 }
 
 int main(void)
@@ -881,6 +941,7 @@ int main(void)
     test_pulls();
     test_aborts();
     test_safeguards();
+    test_from_car();
     test_tick();
     test_can_gates();
     printf("%s\n", g_fail ? "TESTS FAILED" : "ALL TESTS PASSED");

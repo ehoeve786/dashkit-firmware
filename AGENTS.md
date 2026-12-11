@@ -151,6 +151,8 @@ On this branch the comma 3X USB line `C,1,7f0,<hex>` is `COMMA_status`. `can_man
 
 Update this file, on `comma-via-dashkit` (and the work branches merged into it), in the same commit as any change. New paths, behavior, and open work go here before the commit. Do not add it to `main`.
 
+Delete a fork branch only once its work is merged into upstream `main` (owner, 2026-12-11); merged into daily is not enough, and every delete needs the owner's OK.
+
 Short commit subjects. PR body, when there is a PR: the bug, the fix, and how it was tested. Say when the check was host-only. Leave shared branches un-rewritten.
 
 ## Upstream-ready branch (planned)

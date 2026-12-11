@@ -2,7 +2,7 @@
 
 For the next agent or model picking this up with no history.
 
-Last updated: 2026-12-11 04:15Z. Times are UTC (YYYY-MM-DD HH:MMZ), taken from GitHub; "≈" marks times taken from session logs or relayed by the Dispatcher.
+Last updated: 2026-12-11 12:00Z. Times are UTC (YYYY-MM-DD HH:MMZ), taken from GitHub; "≈" marks times taken from session logs or relayed by the Dispatcher.
 
 Read `AGENTS.md` too: it describes the code layout. It was first written on `wifi-stream` (the branch the DashKit ran until 2026-12-07, since deleted); it now lives on the daily branch `comma-via-dashkit`.
 
@@ -124,7 +124,9 @@ A car log showed `TX 0x334 BF …` 1 ms after `STOP injection (pedal released)`:
 | `wifi-stream` | **Deleted** (historical). Older working branch. The DashKit ran `0302287` (committed 2026-12-03 22:45Z, boot "V,Dec  3 2026 22:46:48") from it until the flash on 2026-12-07. |
 | `main` | Upstream mirror (softwiredtech/dashkit-firmware). Never commit here. |
 
-**On the DashKit now (2026-12-10 ≈16:01 MST, owner): test image `fab31af`** (branch `test/itvl-15ms`, local build, not daily): the 15 ms interval test for upstream speedup part 2, driven 82 minutes clean (see "Upstream-ready Bluetooth speedup"). Before it the same day: `f097a3b` (daily, on-device run 20:44Z) and `ed99535` (upstream build-id A/B). Put a daily build back on it after the 30 ms comparison drive on `f097a3b`. The boot and `V,` lines end in the commit, so read the sha there to confirm.
+**On the DashKit now (read live 2026-12-11 ≈11:51 comma time by the Dispatcher, dashkitd stream): `f097a3b`** (`V,Dec 10 2026 19:39:38 f097a3b`, daily). The 15 ms test image `fab31af` is no longer on it.
+
+**Earlier (2026-12-10 ≈16:01 MST, owner): test image `fab31af`** (branch `test/itvl-15ms`, local build, not daily): the 15 ms interval test for upstream speedup part 2, driven 82 minutes clean (see "Upstream-ready Bluetooth speedup"). Before it the same day: `f097a3b` (daily, on-device run 20:44Z) and `ed99535` (upstream build-id A/B). Put a daily build back on it after the 30 ms comparison drive on `f097a3b`. The boot and `V,` lines end in the commit, so read the sha there to confirm.
 
 **Earlier (2026-12-10, owner): `79567d3`** (msys guard on MSYS_1; app `39301da` installed with it). A day of use with clean logs gates the force push of the six upstream PR branches (see "Upstream PR branches" below). Checks: boot `V=… 79567d3`, no `last_invalid`; per-minute `Stream` lines keep MSYS_1 free well above 0, `failed`/`lost` 0; both phones stream without stalls.
 

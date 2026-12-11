@@ -29,7 +29,8 @@ static const char *TAG = "ap_reengage";
 #define TX_FRESH_MS    180  // 0x229 period 100 ms, p95 about 119 ms
 
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
-static uint8_t s_mode;
+static volatile uint8_t s_mode;
+static volatile bool s_started; // tick timer is running; CAN RX must not restart it every frame
 static ap_reengage_sm_t s_sm;
 static can_follow_t s_follow;
 static bool s_filling;
@@ -139,8 +140,12 @@ static int step_fire(ap_reengage_sm_t *sm, int64_t now, const ap_reengage_in_t *
     if (!track_ap(sm, now, in->ap)) return 0;
     if (!gates(in, sm->turn, &why)) { cooldown(sm, why); return 0; }
     if (in->stalk != 0) { cooldown(sm, AP_WHY_STALK); return 0; }
-    gear = pull_gear(sm->mode, (int)((now - sm->fire_us) / 1000), &done);
-    if (done || (now - sm->fire_us) > 2000000) { cooldown(sm, AP_WHY_DONE); return 0; }
+    {
+        int64_t age = now - sm->fire_us;
+        if (age < 0 || age > 2000000) { cooldown(sm, AP_WHY_DONE); return 0; }
+        gear = pull_gear(sm->mode, (int)(age / 1000), &done);
+    }
+    if (done) { cooldown(sm, AP_WHY_DONE); return 0; }
     return gear;
 }
 
@@ -303,7 +308,7 @@ static void send_gear(int gear)
 {
     int64_t now = esp_timer_get_time();
     bool opened, fill;
-    if (gear != 3 && gear != 4) return;
+    if (s_mode == 0 || (gear != 3 && gear != 4)) return;
     if (!safe_to_pull()) return;
     opened = can_follow_due("SCCM_rightStalk", &s_follow);
     fill = !opened && s_filling && can_msg_clear("SCCM_rightStalk") && now - s_last_tx_us >= 10000;
@@ -338,6 +343,11 @@ static const char *why_name(ap_reengage_why_t why)
     }
 }
 
+static const char *mode_name(uint8_t mode)
+{
+    return mode == 1 ? "single" : mode == 2 ? "double" : "off";
+}
+
 static void load_mode(void)
 {
     nvs_handle_t nvs;
@@ -367,13 +377,28 @@ static void ap_reengage_init(automation_t *self)
     (void)self;
     ap_reengage_sm_init(&s_sm);
     load_mode();
-    ESP_LOGI(TAG, "ready (%s)", s_mode == 1 ? "single" : s_mode == 2 ? "double" : "off");
+    ESP_LOGI(TAG, "ready (%s)", mode_name(s_mode));
+}
+
+static void stop_tick(automation_t *self)
+{
+    automation_tick_stop(self);
+    s_started = false;
+}
+
+static void start_tick(automation_t *self)
+{
+    if (!self->tick_timer) return;
+    automation_tick_start(self);
+    s_started = true;
 }
 
 static void ap_reengage_on_frame(automation_t *self, const can_tagged_frame_t *frame)
 {
     (void)frame;
-    if (s_mode != 0) automation_tick_start(self);
+    // NVS may have enabled us before the timer existed. After that, leave it running.
+    if (s_mode == 0 || s_started) return;
+    start_tick(self);
 }
 
 static void ap_reengage_on_tick(automation_t *self)
@@ -381,16 +406,14 @@ static void ap_reengage_on_tick(automation_t *self)
     ap_reengage_in_t in;
     ap_reengage_st_t before, st;
     ap_reengage_why_t why;
-    int gear;
-    bool entered_fire;
-    const char *side;
-    const char *stopped;
+    int gear, turn;
+    bool firing;
     read_inputs(&in);
     portENTER_CRITICAL(&s_lock);
     if (s_mode == 0) {
         ap_reengage_sm_reset(&s_sm);
         portEXIT_CRITICAL(&s_lock);
-        automation_tick_stop(self);
+        stop_tick(self);
         return;
     }
     before = s_sm.st;
@@ -398,28 +421,25 @@ static void ap_reengage_on_tick(automation_t *self)
     gear = ap_reengage_sm_step(&s_sm, esp_timer_get_time(), &in);
     st = s_sm.st;
     why = s_sm.why;
-    side = s_sm.turn == 8 ? "left" : "right";
-    entered_fire = st == AP_ST_FIRE && before != AP_ST_FIRE;
+    turn = s_sm.turn;
+    firing = st == AP_ST_FIRE;
     portEXIT_CRITICAL(&s_lock);
-    stopped = why_name(why);
-    if (entered_fire) {
+    if (firing && before != AP_ST_FIRE) {
         s_follow = (can_follow_t){ 0 };
         s_filling = false;
         s_last_tx_us = 0;
     }
     if (st != before) {
-        if (st == AP_ST_ARMED) ESP_LOGI(TAG, "armed (%s)", side);
-        else if (st == AP_ST_FIRE) ESP_LOGW(TAG, "pulling (%s)", s_mode == 1 ? "single" : "double");
+        if (st == AP_ST_ARMED) ESP_LOGI(TAG, "armed (%s)", turn == 8 ? "left" : "right");
+        else if (st == AP_ST_FIRE) ESP_LOGW(TAG, "pulling (%s)", mode_name(s_mode));
         else if (st == AP_ST_COOLDOWN && why == AP_WHY_DONE) ESP_LOGI(TAG, "pull done");
-        else if (st == AP_ST_COOLDOWN) ESP_LOGW(TAG, "stopped (%s)", stopped);
+        else if (st == AP_ST_COOLDOWN) ESP_LOGW(TAG, "stopped (%s)", why_name(why));
     }
-    (void)side;
-    (void)stopped;
-    if (gear != 3 && gear != 4) return;
+    if (!firing || (gear != 3 && gear != 4)) return;
     portENTER_CRITICAL(&s_lock);
-    entered_fire = s_mode != 0 && s_sm.st == AP_ST_FIRE;
+    firing = s_mode != 0 && s_sm.st == AP_ST_FIRE;
     portEXIT_CRITICAL(&s_lock);
-    if (entered_fire) send_gear(gear);
+    if (firing) send_gear(gear);
 }
 
 static void ap_reengage_on_config(automation_t *self, uint8_t opcode, uint16_t value)
@@ -437,10 +457,10 @@ static void ap_reengage_on_config(automation_t *self, uint8_t opcode, uint16_t v
     }
     portEXIT_CRITICAL(&s_lock);
     if (!changed) return;
-    ESP_LOGW(TAG, "mode %s", mode == 1 ? "single" : mode == 2 ? "double" : "off");
+    ESP_LOGW(TAG, "mode %s", mode_name(mode));
     save_mode(mode);
-    if (mode == 0) automation_tick_stop(self);
-    else automation_tick_start(self);
+    if (mode == 0) stop_tick(self);
+    else start_tick(self);
 }
 
 automation_t ap_reengage_automation = {

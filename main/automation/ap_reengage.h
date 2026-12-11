@@ -7,7 +7,7 @@
 #include <stdint.h>
 
 #define AP_REENGAGE_MIN_KPH       10.0
-#define AP_REENGAGE_GLITCH_MS     150   // brief UNAVAILABLE between ACTIVE and AVAILABLE
+#define AP_REENGAGE_GLITCH_MS     1000  // one 0x39B sample (~490 ms) of UNAVAILABLE still counts
 #define AP_REENGAGE_SETTLE_MS     400   // ap == AVAILABLE must hold this long before a pull
 #define AP_REENGAGE_ARM_MS        20000 // give up if the blinker never finishes
 #define AP_REENGAGE_PULL_DOWN1_MS 80    // DOWN_1, then DOWN_2: one 200 ms pull

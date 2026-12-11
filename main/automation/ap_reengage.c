@@ -21,7 +21,7 @@ static const char *TAG = "ap_reengage";
 #define BUS_CH   0
 #define BUS_VEH  1
 
-#define DAS_FRESH_MS   400  // 0x39B on bus 1. One frame covers ap, blind spot, hands, lss
+#define DAS_FRESH_MS   1500 // 0x39B on bus 1 is about 490 ms; three periods, same idea as wiper-off
 #define ACC_FRESH_MS   120  // 0x2B9 on bus 0, DBC period 40 ms
 #define DI_FRESH_MS    200
 #define STALK_FRESH_MS 150  // 0x249 period 50 ms, bits 16-19

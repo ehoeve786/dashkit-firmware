@@ -158,10 +158,10 @@ static void test_drop_and_half(void)
     in.ap = 1;
     go(&sm, 10000, in);
     in.ap = 1;
-    go(&sm, 170000, in);
+    go(&sm, 1200000, in);
     in.ap = 2;
-    go(&sm, 180000, in);
-    CHECK(sm.st == AP_ST_WATCH, "UNAVAILABLE held 160 ms is not the lane-change glitch");
+    go(&sm, 1210000, in);
+    CHECK(sm.st == AP_ST_WATCH, "UNAVAILABLE held past one 0x39B period does not arm");
 }
 
 static void test_gates(void)
@@ -361,8 +361,8 @@ static void test_aborts(void)
     t = arm_at(&sm, 2, 4);
     in = car(1, 4);
     go(&sm, t + 10000, in);
-    CHECK(sm.st == AP_ST_ARMED, "brief UNAVAILABLE while armed holds");
-    go(&sm, t + 170000, in);
+    CHECK(sm.st == AP_ST_ARMED, "one short UNAVAILABLE sample while armed holds");
+    go(&sm, t + 1200000, in);
     CHECK(sm.st == AP_ST_COOLDOWN && sm.why == AP_WHY_AP, "UNAVAILABLE that sticks disarms");
 
     t = arm_at(&sm, 2, 4);
@@ -446,10 +446,10 @@ static void test_tick(void)
     ap_reengage_automation.on_config(&ap_reengage_automation, VC_CMD_AP_REENGAGE, 1);
     s_sent = 0;
     tick(5000000, 3, 4, true, true);
-    tick(5500000, 2, 4, false, true);
-    tick(5510000, 2, 4, true, true);
-    tick(5520000, 2, 0, true, true);
-    tick(6000000, 2, 0, true, true);
+    tick(6800000, 2, 4, false, true);
+    tick(6810000, 2, 4, true, true);
+    tick(6820000, 2, 0, true, true);
+    tick(7600000, 2, 0, true, true);
     CHECK(s_sent == 0, "stale autopilot state does not pull (%d frames)", s_sent);
 
     ap_reengage_automation.init(&ap_reengage_automation);

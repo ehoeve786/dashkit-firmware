@@ -27,6 +27,8 @@
 
 # ---- Firmware-decoded messages (all on the vehicle bus) ----
 SCCM_leftStalk        1 decode 50    # wiper-off: left-stalk wiper button + counter/checksum
+SCCM_rightStalk       1 decode 100   # ap re-engage: down-pull on bus 1. Also seen on bus 0. Custom CRC, not byte-sum
+DAS_status_39B        1 decode 100   # ap re-engage: bus 1 DAS status (0x39B). ap, blind spot, hands, lss. Not forwarded
 VCLEFT_switchStatus   1 both     # wiper-off scroll-tick; also app: buckle status
 DAS_bodyControls      1 decode   # wiper-off: DAS_wiperSpeed trigger; signal off in Park: turn signal cancel
 UI_status2            1 decode   # multi-finger: UI_activeTouchPoints
@@ -45,7 +47,8 @@ EPBR_internalStatus   1 decode   # door unlatch: parked check while the drive in
 SCCM_steeringAngleSensor  0 filter  # app: steering angle
 DI_systemStatus           0 both    # app: gear; mirror dip reads DI_gear
 DI_speed                  0 both    # app: speed; door unlatch: DI_vehicleSpeed gate
-DAS_status                0 filter  # app: blind spot / speed limit / lane+collision warn
+DAS_status                0 filter  # app: chassis 0x399. Vehicle-bus copy is 0x39B (DAS_status_39B); 0x399 on bus 1 is a different frame
+DAS_control               0 decode  # ap re-engage: DAS_accState. Bus 0 only. DBC cycle 40 ms. Not forwarded
 DAS_status2               0 both    # app: ADAS state; wiper-off gate reads DAS_lssState
 DAS_road                  0 filter  # app: traffic light color / stop line dist
 

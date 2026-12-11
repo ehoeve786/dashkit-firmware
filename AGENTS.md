@@ -75,11 +75,12 @@ Firmware component. `CMakeLists.txt` lists sources and, when `tools/.venv` exist
 - `ble_ota.c`, `ble_ota.h` — OTA GATT service (`CADA01xx`).
 - `ble_appchan.c`, `ble_appchan.h` — app-channel GATT (`CADA02xx`): Tesla status and pairing commands.
 
-`automation/` — one `.c` per behaviour. `automation.h` is the `automation_t` hooks (`on_frame`, `on_tick`, `on_config`). `automation_manager.c` is the registry and the tick timers. An automation with `tick_on_demand` gets its timer created stopped and runs it with `automation_tick_start` / `automation_tick_stop` (`auto_high_beam` only while a hold is pending, `battery_preheat` only while preheat is on; its 1 s `DASHKIT_status` report has its own timer). The injector tasks (`ac_swing`, `climate_keep`, `sport_kickdown`, `vc_inject`) share one idle rule, `automation/injector.h`: `injector_wait(active, ms)` polls every few ms while active, otherwise `injector_idle()` blocks until `injector_wake(task)`; a new path that arms one must call `injector_wake`.
+`automation/` — one `.c` per behaviour. `automation.h` is the `automation_t` hooks (`on_frame`, `on_tick`, `on_config`). `automation_manager.c` is the registry and the tick timers. An automation with `tick_on_demand` gets its timer created stopped and runs it with `automation_tick_start` / `automation_tick_stop` (`auto_high_beam` only while a hold is pending, `battery_preheat` only while preheat is on, `ap_reengage` only while its mode is not off; preheat's 1 s `DASHKIT_status` report has its own timer). The injector tasks (`ac_swing`, `climate_keep`, `sport_kickdown`, `vc_inject`) share one idle rule, `automation/injector.h`: `injector_wait(active, ms)` polls every few ms while active, otherwise `injector_idle()` blocks until `injector_wake(task)`; a new path that arms one must call `injector_wake`.
 
 - `wiper_off.c` — OFF to AUTO wipers while lane keeping is on (`DAS_lssState` LKA/ELK). Sends beside the car's own stalk and switch frames.
 - `auto_high_beam.c` — long press of the high-beam button re-enables DAS Auto. Needs a fresh `VCFRONT_lightingJuniper`.
 - `signal_off.c` — cancel one turn signal after a shift into Park.
+- `ap_reengage.c`, `ap_reengage.h` — after a full-detent lane change drops stock Autosteer to AVAILABLE while ACC stays on, send one down-pull (single) or two (double) on `SCCM_rightStalk` (0x229, bus 1). NVS namespace `ap_reengage`, key `mode`: 0 off (default), 1 single, 2 double. BLE control write `[0x54][mode]` (`VC_CMD_AP_REENGAGE`; a second value byte may be 0). Not a `DASHKIT_status` bit. Host-tested only.
 - `sport_kickdown.c` — Sport pedal map while the pedal is past the threshold in Drive.
 - `climate_keep.c` — keep HVAC on for a set time after the driver leaves.
 - `ac_swing.c` — sweep the driver vent on the live vent-panel frame.
@@ -106,8 +107,8 @@ Firmware component. `CMakeLists.txt` lists sources and, when `tools/.venv` exist
 - `check_proto_sync.sh` — CI check that the protos match the pinned vehicle-command commit and the bindings match `gen_proto.py`.
 - `publish_ota.sh` — upload a `.bin` and a manifest to Firebase Storage (`dashkit-connect`).
 - `requirements.txt` — `cantools`.
-- `test/run_can_host_test.sh` — gcc tests: DBC engine, MCP251xFD stream, app filter, USB host transmit, multi-device BLE stream.
-- `test/test_dbc.c`, `test_can_stream.c`, `test_can_filter.c`, `test_host_tx.c`, `test_ble_stream.c` — those tests.
+- `test/run_can_host_test.sh` — gcc tests: DBC engine, Autosteer re-engage, MCP251xFD stream, app filter, USB host transmit, multi-device BLE stream.
+- `test/test_dbc.c`, `test_ap_reengage.c`, `test_can_stream.c`, `test_can_filter.c`, `test_host_tx.c`, `test_ble_stream.c` — those tests.
 - `test/shim/` — small ESP-IDF and FreeRTOS stand-ins so the CAN tests compile on the host.
 - `test/tesla_host_env.sh` — builds pinned mbedTLS 3.6.2 under `build/tesla-host-test/`.
 - `test/run_tesla_crypto_test.sh`, `run_tesla_session_test.sh`, `run_tesla_enrollment_test.sh` — and the matching `test_tesla_*.c`.
@@ -126,6 +127,10 @@ Submodule of `espressif/esp-idf`. Empty in a fresh checkout. The README badge sa
 
 Keep `used_messages.txt` decode rows tight. A `decode` row costs flash and, on this branch, is not forwarded.
 
+`SCCM_rightStalk` (0x229) is on bus 0 and bus 1 (DashPilot bus table, 2026-12-11). The pull is sent on bus 1, beside the car, with `can_follow_due`. Its checksum is not the Tesla byte-sum: `gen_dbc.py` marks that message `DBC_CKSUM_SCCM_RIGHT` (idle lookup XOR gear, and XOR `0xE9` when park is not 0). The repo signal is `SCCM_gearStalkStatus` at bits 12|3; the car-fit DBC calls the same bits `SCCM_rightStalkStatus`. Down 1 is 3, down 2 is 4. Every other `*Checksum` stays byte-sum.
+
+Autosteer state for the re-engage comes from `DAS_status_39B` (0x39B, bus 1 only): autopilot at bit 0, blind spots at 4 and 6, hands-on at 42, lane-support at 29. That layout matches the vehicle DBC, including `6 = ACTIVE_FSD`. `0x399` stays filter-only on bus 0 for the app. It is also seen on bus 1, where the vehicle DBC names that id `VCSEC_crashStatus`, so it is not decoded. `DAS_control` (0x2B9, `DAS_accState` at bit 12) is bus 0 only. `SCCM_leftStalk` (0x249) is on both buses; the turn-stalk status stays bits 16|4. Full detent is 4 or 8, half detent is 2 or 6. A down-pull is also shift-to-Drive, so nothing is sent unless gear is D, the brake is released, speed is at least 10 kph, and 0x229 is fresh.
+
 `can_manager_inject` uses `can_filter_should_forward`. An id in neither the forward set nor a device's list never reaches the phone. App-only ids stay off the vehicle buses. Leave them out of the DBC and out of firmware signal bits.
 
 On this branch the comma 3X USB line `C,1,7f0,<hex>` is `COMMA_status`. `can_manager.c` relays it with `can_manager_inject` (the comment says it is never put on CAN). While status lines come, `DASHKIT_status` (0x7F3, `dashkit_status.c`) has bit 2 (`DASHKIT_STATUS_COMMA`) set; two seconds without one (`2000000` µs) clears it and the C3X-up flag. The app reads that bit for "comma connected" (no all-zero marker frame any more); verified on the car 2026-12-09 (c0a16e0 + app 02c1d3a: the Sport badge follows plug/unplug in under 1 s). `0x7F0` is not in `used_messages.txt`, so the app must subscribe or the inject is dropped. This firmware and DBC have no `COMMA_status` and no `COMMA_connected` bit. The DashPilot layout from the Nov 2026 review (not vendored here) is active at bit 0, experimental at 1, laneChange at 2, mads at 3, vCruise in bits 8–15, and its silence comment says 1 s. This code waits 2 s.
@@ -141,6 +146,7 @@ On this branch the comma 3X USB line `C,1,7f0,<hex>` is `COMMA_status`. `can_man
 7. A full image needs the `esp-idf` submodule and the ESP32-S3 toolchain. The README setup is macOS and Homebrew. Host tests are plain gcc.
 8. **BLE stream model, do not undo:** each phone has its own pool of `STREAM_PKTS` = 5 notifies in flight plus a per-device latest-value queue (`ble_coalesce_t`, latest frame per bus+id); msys guard on MSYS_1 (the ATT pool) `STREAM_MSYS_RESERVE` 12 (merged into daily as `79567d3`); MSYS_1 44 blocks for every connection streaming and `STREAM_MSYS_MIN` 11 (two 512-byte responses) (`fix/msys-many-devices`, merged into daily 2026-12-10; needs an on-car check with 3 devices streaming). `STREAM_PKTS` 8 stalled Android's GATT discovery (firmware 0.3.2): do not retry it. Details: HANDOFF "BLE stream to phones" and TODO 0/2.
 9. **USB OTA needs the `usb_update` task** (`usb_link.c`, 8 KB, since `c6e62a3`). Never put the DashKit on an older image and then update it over USB/the comma; use BLE OTA then. The comma install path was verified on `c0a16e0` (2026-12-09) and again on `03b507c` (2026-12-10). Since `03b507c` the `V,` line and boot line end in the commit; CANLens's install check needed a fix for that (CANLens session), the install itself was fine.
+10. **Autosteer re-engage is host-tested only.** On the car, confirm 0x39B really is the fast autopilot copy (the bus table had 510 frames, under the 3000 cap, so the 400 ms freshness may be tight or loose) and that a down-pull in Drive does not shift. Leave it off until that check. DashPilot's matching control is opcode `0x54`, value 0/1/2.
 
 ## Conventions
 

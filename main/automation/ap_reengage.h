@@ -14,6 +14,22 @@
 #define AP_REENGAGE_PULL_DOWN2_MS 120
 #define AP_REENGAGE_PULL_GAP_MS   120   // idle between the two pulls
 
+// Driver torsion bar, Nm. Scale 0.01, offset -20.5. Highway rest is about 0.3-1.2.
+#define AP_REENGAGE_MAX_DRIVER_TORQUE_NM  2.5
+// |SCCM_steeringAngleSpeed|, deg/s. Scale 0.5, offset -4096. Not the raw angle.
+#define AP_REENGAGE_MAX_STEER_RATE_DPS    20.0
+
+// Freshness. Measured on can-log-comma-2026-12-10-110129 (can1 = bus 1, can3 = bus 0).
+#define AP_REENGAGE_EPAS_FRESH_MS    400  // 0x372 bus 1, median ~60 ms, p99 ~192 (DBC says 10)
+#define AP_REENGAGE_STEER_FRESH_MS   80   // 0x129 bus 0, median ~9.5 ms, p99 ~49
+#define AP_REENGAGE_ESP_FRESH_MS     100  // 0x145 bus 0, median ~20 ms, p99 ~66
+#define AP_REENGAGE_DAS_CH_FRESH_MS  1500 // chassis 0x399, median ~489 ms
+#define AP_REENGAGE_ACT_FRESH_MS     1500 // 0x389 bus 0, median ~494 ms
+#define AP_REENGAGE_BODY_FRESH_MS    1500 // 0x3E9 bus 1, median ~492 ms
+#define AP_REENGAGE_LIGHT_FRESH_MS   800  // 0x3F1 bus 1, median ~249 ms, p99 ~372 (DBC says 100)
+#define AP_REENGAGE_DOOR_FRESH_MS    400  // 0x102 bus 1, median ~100 ms, p99 ~208
+#define AP_REENGAGE_MUX_FRESH_MS     500  // 0x3C2 mux 0, same gap the high-beam hold allows
+
 typedef enum {
     AP_ST_WATCH = 0,
     AP_ST_ARMED,
@@ -38,13 +54,36 @@ typedef enum {
     AP_WHY_STALK,
     AP_WHY_TX,     // 0x229 not fresh enough to send beside the car
     AP_WHY_DONE,
+    AP_WHY_HAZARD,
+    AP_WHY_EAC,
+    AP_WHY_TORQUE,
+    AP_WHY_COLLISION,
+    AP_WHY_LDW,
+    AP_WHY_ESP,
+    AP_WHY_ABS,
+    AP_WHY_ACT,
+    AP_WHY_BUCKLE,
+    AP_WHY_DOOR,
 } ap_reengage_why_t;
 
 // -1 (or speed_kph < 0) means missing or stale. turn 4 = stalk up = right, 8 = stalk down = left.
+// hazard_sw is the button (1 pressed). hazard_das is DAS_hazardLightRequest (1 ON; 3 SNA is stale).
+// hazard_front is VCFRONT_hazardLightRequest (any nonzero reason). eac is EPAS3S_eacStatus.
+// torque_nm is the torsion bar from that same frame. fcw and the side_* fields are chassis
+// DAS_status; ldw is read there too but only applied once the blinker is off.
+// steer_valid is 1 only when 0x129 is fresh and SCCM_steeringAngleValidity is VALID.
+// esp_stab 2 = engaged, 3 = faulted. buckle 2 = buckled. door 2 = closed.
 typedef struct {
     int ap, acc, gear, stalk, blind_l, blind_r, hands, lss, brake, lamp_l, lamp_r;
     double speed_kph;
     bool stalk_tx_ok;
+    int hazard_sw, hazard_das, hazard_front;
+    int eac;
+    double torque_nm;
+    int fcw, side_warn, side_avoid, side_inhibit, ldw;
+    int steer_valid;
+    double steer_rate_dps;
+    int esp_stab, abs_evt, act_fail, buckle, door;
 } ap_reengage_in_t;
 
 typedef struct {

@@ -44,12 +44,12 @@ EPBL_internalStatus   1 decode   # door unlatch: parked check while the drive in
 EPBR_internalStatus   1 decode   # door unlatch: parked check while the drive inverter sleeps
 
 # ---- App-forwarded messages on the chassis bus (bus 0) ----
-SCCM_steeringAngleSensor  0 filter  # app: steering angle
+SCCM_steeringAngleSensor  0 both    # app: steering angle. ap re-engage reads the chassis copy (bus 0); the same id is also on bus 1
 DI_systemStatus           0 both    # app: gear; mirror dip reads DI_gear
 DI_speed                  0 both    # app: speed; door unlatch: DI_vehicleSpeed gate
-DAS_status                0 filter  # app: chassis 0x399. Vehicle-bus copy is 0x39B (DAS_status_39B); 0x399 on bus 1 is a different frame
+DAS_status                0 both    # app + ap re-engage: chassis 0x399 only. 0x399 on bus 1 is a different frame (not decoded)
 DAS_control               0 decode  # ap re-engage: DAS_accState. Bus 0 only. DBC cycle 40 ms. Not forwarded
-DAS_status2               0 both    # app: ADAS state; wiper-off gate reads DAS_lssState
+DAS_status2               0 both    # app: ADAS state; wiper-off reads DAS_lssState; ap re-engage reads DAS_activationFailureStatus
 DAS_road                  0 filter  # app: traffic light color / stop line dist
 
 # ---- App-forwarded messages on the vehicle bus (bus 1) ----
@@ -63,8 +63,11 @@ BMS_bmbMinMax             1 filter  # app: pack temps
 DI_odometerStatus         1 filter  # app: odometer
 VIN_info                  1 filter  # app: VIN assembly (muxed VIN_A/B/C405 by VIN_infoIndex)
 VCSEC_TPMSData           1 filter  # app: tyre pressure + temp per wheel (mux 0-3 per sensor, mux 5 all four)
-VCLEFT_doorStatus         1 filter  # app: front/rear left door latch state
+VCLEFT_doorStatus         1 both    # app: front/rear left door latch; ap re-engage: driver door closed
 VCRIGHT_doorStatus        1 filter  # app: front/rear right door + trunk latch state
 VCLEFT_liftgateStatus     1 filter  # app: powered trunk state (mux 0) + position in degrees (mux 1)
 UI_ambientLightingCtrls   1 filter  # app: interior strip RGB / brightness / section mask (0x679)
 VCFRONT_lightingJuniper  1 decode  # high-beam touch: current high-beam control state
+VCFRONT_lighting         1 decode 250  # ap re-engage: VCFRONT_hazardLightRequest on bus 1. Measured ~249 ms (DBC says 100)
+EPAS3S_sysStatus         1 decode 60   # ap re-engage: 0x372 on bus 1. 0x370 on bus 0 is SCS_alertMatrix2, not EPAS. Measured ~60 ms (DBC says 10)
+ESP_status               0 decode      # ap re-engage: ESP_stabilityControlSts2 and ESP_absBrakeEvent2. Bus 0 only. DBC cycle 20 ms

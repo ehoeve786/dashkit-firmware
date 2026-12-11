@@ -13,9 +13,10 @@ typedef enum {
 
 typedef struct {
     const char *name;
-    uint16_t start_bit;   // LSB position (little-endian / Intel)
+    uint16_t start_bit;   // little-endian: LSB. big-endian (Motorola): MSB
     uint8_t  length;      // signal width in bits
     uint8_t  is_signed;   // 1 = two's complement
+    uint8_t  big_endian;  // 1 = Motorola. Bits walk down the byte, then to the next.
     double   scale;       // phys = raw * scale + offset
     double   offset;
     int16_t  mux_sel_sig; // g_dbc_signals index of selector, or -1
@@ -35,8 +36,8 @@ typedef struct {
     uint16_t period_ms;    // how often the car sends it, 0 = unknown
 } dbc_message_t;
 
-#define DBC_MESSAGE_COUNT 23
-#define DBC_SIGNAL_COUNT  332
+#define DBC_MESSAGE_COUNT 29
+#define DBC_SIGNAL_COUNT  452
 
 extern const dbc_message_t g_dbc_messages[DBC_MESSAGE_COUNT];
 extern const dbc_signal_t  g_dbc_signals[DBC_SIGNAL_COUNT];

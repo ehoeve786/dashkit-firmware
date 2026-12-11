@@ -176,15 +176,35 @@ dbc_sig_t dbc_sig(dbc_msg_t msg, const char *name)
     return DBC_SIG_INVALID;
 }
 
-// Little-endian scatter: bit `start_bit` receives the LSB of value. Overwrites
-// only the signal's bits, so it is safe on a live read-modify-write frame.
+// Motorola: start_bit is the MSB. Walk toward bit 0, then to bit 7 of the next byte.
+static int be_bit(int start, int i)
+{
+    int pos = start;
+    for (int k = 0; k < i; k++) {
+        pos = (pos % 8 == 0) ? pos + 15 : pos - 1;
+    }
+    return pos;
+}
+
+static int signal_bit(const dbc_signal_t *s, int i, int *value_bit)
+{
+    if (s->big_endian) {
+        *value_bit = s->length - 1 - i;
+        return be_bit(s->start_bit, i);
+    }
+    *value_bit = i;
+    return s->start_bit + i;
+}
+
+// Scatter one signal. Little-endian: start_bit is the LSB. Motorola: it is the MSB.
+// Overwrites only the signal's bits, so it is safe on a live read-modify-write frame.
 void dbc_pack(uint8_t *data, dbc_sig_t sig, int64_t value)
 {
     const dbc_signal_t *s = &g_dbc_signals[sig];
     uint64_t v = (uint64_t)value;
     for (int i = 0; i < s->length; i++) {
-        int bit = s->start_bit + i;
-        if ((v >> i) & 1u) {
+        int src, bit = signal_bit(s, i, &src);
+        if ((v >> src) & 1u) {
             data[bit / 8] |= (uint8_t)(1u << (bit % 8));
         } else {
             data[bit / 8] &= (uint8_t)~(1u << (bit % 8));
@@ -192,15 +212,15 @@ void dbc_pack(uint8_t *data, dbc_sig_t sig, int64_t value)
     }
 }
 
-// Little-endian gather, sign-extended for signed signals.
+// Gather one signal, sign-extended for signed signals.
 int64_t dbc_unpack(const uint8_t *data, dbc_sig_t sig)
 {
     const dbc_signal_t *s = &g_dbc_signals[sig];
     uint64_t v = 0;
     for (int i = 0; i < s->length; i++) {
-        int bit = s->start_bit + i;
+        int dst, bit = signal_bit(s, i, &dst);
         if ((data[bit / 8] >> (bit % 8)) & 1u) {
-            v |= ((uint64_t)1 << i);
+            v |= ((uint64_t)1 << dst);
         }
     }
     if (s->is_signed && s->length < 64 && (v & ((uint64_t)1 << (s->length - 1)))) {

@@ -1,7 +1,8 @@
 // Re-engage stock Autosteer after a full-detent lane change drops it to AVAILABLE
 // while ACC stays on. One down-pull (single) or two (double). Off unless NVS mode
-// is 1 or 2. A down-pull is also shift-to-Drive, so a send requires Drive, brake
-// released, and speed at least AP_REENGAGE_MIN_KPH.
+// is 1 or 2. A down-pull is also shift-to-Drive. safe_to_pull() re-reads every
+// gate immediately before 0x229, including the hazard, EPAS, collision, ESP,
+// seatbelt and door checks. Steering rate only holds the settle.
 
 #include "ap_reengage.h"
 #include "automation.h"
@@ -35,6 +36,13 @@ static ap_reengage_sm_t s_sm;
 static can_follow_t s_follow;
 static bool s_filling;
 static int64_t s_last_tx_us;
+// Last mux-0 page of 0x3C2. A later mux page must not look like an unbuckled belt.
+static int s_hazard_sw, s_buckle;
+static int64_t s_mux_us;
+
+// Host tests replace this so a fault can land after the state machine has already
+// decided to pull. Undefined on the firmware, so the call is skipped.
+extern void ap_reengage_pre_tx_hook(void) __attribute__((weak));
 
 static bool ap_is_active(int ap)
 {
@@ -57,10 +65,35 @@ static bool blinker_off(const ap_reengage_in_t *in)
     return in->stalk == 0 && lamps_off(in);
 }
 
+static bool steer_settled(const ap_reengage_in_t *in)
+{
+    return in->steer_valid &&
+           in->steer_rate_dps <= AP_REENGAGE_MAX_STEER_RATE_DPS &&
+           in->steer_rate_dps >= -AP_REENGAGE_MAX_STEER_RATE_DPS;
+}
+
+static bool ldw_clear(const ap_reengage_in_t *in, ap_reengage_why_t *why)
+{
+    if (in->ldw < 0) { *why = AP_WHY_STALE; return false; }
+    if (in->ldw != 0) { *why = AP_WHY_LDW; return false; }
+    return true;
+}
+
+static bool eac_allows(int eac)
+{
+    // 1 AVAILABLE, 2 ACTIVE, 4 LANE_KEEP_ASSIST, 5 EMERGENCY_LANE_KEEP.
+    // 0 INHIBITED, 3 FAULT, 7 SNA, and anything else stop the pull.
+    return eac == 1 || eac == 2 || eac == 4 || eac == 5;
+}
+
 static bool gates(const ap_reengage_in_t *in, int turn, ap_reengage_why_t *why)
 {
     if (in->acc < 0 || in->gear < 0 || in->speed_kph < 0 || in->hands < 0 || in->lss < 0 ||
-        in->brake < 0 || in->stalk < 0 || in->blind_l < 0 || in->blind_r < 0) {
+        in->brake < 0 || in->stalk < 0 || in->blind_l < 0 || in->blind_r < 0 ||
+        in->hazard_sw < 0 || in->hazard_das < 0 || in->hazard_front < 0 || in->eac < 0 ||
+        in->fcw < 0 || in->side_warn < 0 || in->side_avoid < 0 || in->side_inhibit < 0 ||
+        in->esp_stab < 0 || in->abs_evt < 0 || in->act_fail < 0 || in->buckle < 0 ||
+        in->door < 0 || in->hazard_das == 3) {
         *why = AP_WHY_STALE;
         return false;
     }
@@ -70,6 +103,25 @@ static bool gates(const ap_reengage_in_t *in, int turn, ap_reengage_why_t *why)
     if (in->brake != 0) { *why = AP_WHY_BRAKE; return false; }
     if (in->hands != 0 && in->hands != 1) { *why = AP_WHY_HANDS; return false; }
     if (in->lss == 0) { *why = AP_WHY_LSS; return false; }
+    if (in->hazard_sw == 1 || in->hazard_das == 1 || in->hazard_front != 0) {
+        *why = AP_WHY_HAZARD;
+        return false;
+    }
+    if (!eac_allows(in->eac)) { *why = AP_WHY_EAC; return false; }
+    if (in->torque_nm > AP_REENGAGE_MAX_DRIVER_TORQUE_NM ||
+        in->torque_nm < -AP_REENGAGE_MAX_DRIVER_TORQUE_NM) {
+        *why = AP_WHY_TORQUE;
+        return false;
+    }
+    if (in->fcw != 0 || in->side_warn != 0 || in->side_avoid != 0 || in->side_inhibit != 0) {
+        *why = AP_WHY_COLLISION;
+        return false;
+    }
+    if (in->esp_stab == 2 || in->esp_stab == 3) { *why = AP_WHY_ESP; return false; }
+    if (in->abs_evt != 0) { *why = AP_WHY_ABS; return false; }
+    if (in->act_fail != 0) { *why = AP_WHY_ACT; return false; }
+    if (in->buckle != 2) { *why = AP_WHY_BUCKLE; return false; }
+    if (in->door != 2) { *why = AP_WHY_DOOR; return false; }
     if (turn != 4 && turn != 8) { *why = AP_WHY_STALK; return false; }
     if ((turn == 8 ? in->blind_l : in->blind_r) != 0) { *why = AP_WHY_BLIND; return false; }
     return true;
@@ -135,7 +187,13 @@ static int step_fire(ap_reengage_sm_t *sm, int64_t now, const ap_reengage_in_t *
     if (ap_is_active(in->ap)) { cooldown(sm, AP_WHY_ACTIVE); return 0; }
     if (in->ap != 2) { cooldown(sm, AP_WHY_AP); return 0; }
     if (!gates(in, sm->turn, &why)) { cooldown(sm, why); return 0; }
-    if (in->stalk != 0) { cooldown(sm, AP_WHY_STALK); return 0; }
+    if (in->stalk != 0 || in->lamp_l > 0 || in->lamp_r > 0) { cooldown(sm, AP_WHY_STALK); return 0; }
+    if (!ldw_clear(in, &why)) { cooldown(sm, why); return 0; }
+    if (!steer_settled(in)) {
+        sm->st = AP_ST_SETTLE;
+        sm->settle_us = now;
+        return 0;
+    }
     {
         int64_t age = now - sm->fire_us;
         if (age < 0 || age > 2000000) { cooldown(sm, AP_WHY_DONE); return 0; }
@@ -156,6 +214,9 @@ static int step_settle(ap_reengage_sm_t *sm, int64_t now, const ap_reengage_in_t
     if (in->stalk == sm->turn) { sm->st = AP_ST_ARMED; return 0; }
     if (in->stalk != 0) { cooldown(sm, AP_WHY_STALK); return 0; }
     if (!lamps_off(in)) { sm->st = AP_ST_ARMED; return 0; }
+    if (!ldw_clear(in, &why)) { cooldown(sm, why); return 0; }
+    // A fast wheel waits here. It does not cancel the arm.
+    if (!steer_settled(in)) { sm->settle_us = now; return 0; }
     if (now - sm->settle_us >= (int64_t)AP_REENGAGE_SETTLE_MS * 1000) {
         sm->st = AP_ST_FIRE;
         sm->fire_us = now;
@@ -265,9 +326,26 @@ static int raw_fresh(uint8_t bus, const char *msg, const char *sig, uint32_t age
     return (int)v;
 }
 
+static int switch_fresh(const char *sig, bool buckle)
+{
+    double v;
+    esp_err_t err = can_get_fresh(BUS_VEH, "VCLEFT_switchStatus", sig, AP_REENGAGE_MUX_FRESH_MS, &v, false);
+    if (err == ESP_OK) return (int)v;
+    if (err == ESP_ERR_INVALID_STATE) {
+        int val;
+        int64_t at;
+        portENTER_CRITICAL(&s_lock);
+        at = s_mux_us;
+        val = buckle ? s_buckle : s_hazard_sw;
+        portEXIT_CRITICAL(&s_lock);
+        if (at != 0 && esp_timer_get_time() - at <= (int64_t)AP_REENGAGE_MUX_FRESH_MS * 1000) return val;
+    }
+    return -1;
+}
+
 static void read_inputs(ap_reengage_in_t *in)
 {
-    double kph;
+    double kph, phys;
     memset(in, 0, sizeof(*in));
     in->ap = raw_fresh(BUS_VEH, "DAS_status_39B", "DAS_autopilotState", DAS_FRESH_MS);
     in->blind_l = raw_fresh(BUS_VEH, "DAS_status_39B", "DAS_blindSpotRearLeft", DAS_FRESH_MS);
@@ -287,37 +365,57 @@ static void read_inputs(ap_reengage_in_t *in)
         in->speed_kph = kph;
     }
     in->stalk_tx_ok = can_msg_fresh("SCCM_rightStalk", TX_FRESH_MS);
+    in->hazard_sw = switch_fresh("VCLEFT_hazardButtonPressed", false);
+    in->buckle = switch_fresh("VCLEFT_frontBuckleSwitch", true);
+    in->hazard_das = raw_fresh(BUS_VEH, "DAS_bodyControls", "DAS_hazardLightRequest", AP_REENGAGE_BODY_FRESH_MS);
+    in->hazard_front = raw_fresh(BUS_VEH, "VCFRONT_lighting", "VCFRONT_hazardLightRequest", AP_REENGAGE_LIGHT_FRESH_MS);
+    in->eac = raw_fresh(BUS_VEH, "EPAS3S_sysStatus", "EPAS3S_eacStatus", AP_REENGAGE_EPAS_FRESH_MS);
+    if (can_get_fresh(BUS_VEH, "EPAS3S_sysStatus", "EPAS3S_torsionBarTorque",
+                      AP_REENGAGE_EPAS_FRESH_MS, &phys, true) != ESP_OK) {
+        in->eac = -1;
+    } else {
+        in->torque_nm = phys;
+    }
+    in->fcw = raw_fresh(BUS_CH, "DAS_status", "DAS_forwardCollisionWarning", AP_REENGAGE_DAS_CH_FRESH_MS);
+    in->side_avoid = raw_fresh(BUS_CH, "DAS_status", "DAS_sideCollisionAvoid", AP_REENGAGE_DAS_CH_FRESH_MS);
+    in->side_warn = raw_fresh(BUS_CH, "DAS_status", "DAS_sideCollisionWarning", AP_REENGAGE_DAS_CH_FRESH_MS);
+    in->side_inhibit = raw_fresh(BUS_CH, "DAS_status", "DAS_sideCollisionInhibit", AP_REENGAGE_DAS_CH_FRESH_MS);
+    in->ldw = raw_fresh(BUS_CH, "DAS_status", "DAS_laneDepartureWarning", AP_REENGAGE_DAS_CH_FRESH_MS);
+    in->steer_valid = 0;
+    if (raw_fresh(BUS_CH, "SCCM_steeringAngleSensor", "SCCM_steeringAngleValidity",
+                  AP_REENGAGE_STEER_FRESH_MS) == 1 &&
+        can_get_fresh(BUS_CH, "SCCM_steeringAngleSensor", "SCCM_steeringAngleSpeed",
+                      AP_REENGAGE_STEER_FRESH_MS, &phys, true) == ESP_OK) {
+        in->steer_valid = 1;
+        in->steer_rate_dps = phys;
+    }
+    in->esp_stab = raw_fresh(BUS_CH, "ESP_status", "ESP_stabilityControlSts2", AP_REENGAGE_ESP_FRESH_MS);
+    in->abs_evt = raw_fresh(BUS_CH, "ESP_status", "ESP_absBrakeEvent2", AP_REENGAGE_ESP_FRESH_MS);
+    in->act_fail = raw_fresh(BUS_CH, "DAS_status2", "DAS_activationFailureStatus", AP_REENGAGE_ACT_FRESH_MS);
+    in->door = raw_fresh(BUS_VEH, "VCLEFT_doorStatus", "VCLEFT_frontLatchStatus", AP_REENGAGE_DOOR_FRESH_MS);
 }
 
 // Last check before a frame that can also shift the car into Drive.
-static bool safe_to_pull(void)
+// Re-reads every gate. The state machine's snapshot can be a tick old.
+static bool safe_to_pull(int turn)
 {
-    double gear, brake, kph, ap;
-    if (can_get_fresh(BUS_CH, "DI_systemStatus", "DI_gear", DI_FRESH_MS, &gear, false) != ESP_OK ||
-        (int)gear != 4) {
+    ap_reengage_in_t in;
+    ap_reengage_why_t why = AP_WHY_NONE;
+    read_inputs(&in);
+    if (in.ap != 2 || !gates(&in, turn, &why) || !blinker_off(&in) || !ldw_clear(&in, &why) ||
+        !steer_settled(&in) || !in.stalk_tx_ok) {
         return false;
     }
-    if (can_get_fresh(BUS_CH, "DI_systemStatus", "DI_brakePedalState", DI_FRESH_MS, &brake, false) != ESP_OK ||
-        (int)brake != 0) {
-        return false;
-    }
-    if (can_get_fresh(BUS_CH, "DI_speed", "DI_vehicleSpeed", DI_FRESH_MS, &kph, true) != ESP_OK ||
-        kph < AP_REENGAGE_MIN_KPH || kph > 250.0) {
-        return false;
-    }
-    if (can_get_fresh(BUS_VEH, "DAS_status_39B", "DAS_autopilotState", DAS_FRESH_MS, &ap, false) != ESP_OK ||
-        (int)ap != 2) {
-        return false;
-    }
-    return can_msg_fresh("SCCM_rightStalk", TX_FRESH_MS);
+    (void)why;
+    return true;
 }
 
-static void send_gear(int gear)
+static void send_gear(int gear, int turn)
 {
     int64_t now = esp_timer_get_time();
     bool opened, fill;
     if (s_mode == 0 || (gear != 3 && gear != 4)) return;
-    if (!safe_to_pull()) return;
+    if (!safe_to_pull(turn)) return;
     opened = can_follow_due("SCCM_rightStalk", &s_follow);
     fill = !opened && s_filling && can_msg_clear("SCCM_rightStalk") && now - s_last_tx_us >= 10000;
     if (!opened && !fill) return;
@@ -347,6 +445,16 @@ static const char *why_name(ap_reengage_why_t why)
     case AP_WHY_STALK: return "stalk";
     case AP_WHY_TX: return "stalk tx";
     case AP_WHY_DONE: return "done";
+    case AP_WHY_HAZARD: return "hazard";
+    case AP_WHY_EAC: return "steering";
+    case AP_WHY_TORQUE: return "torque";
+    case AP_WHY_COLLISION: return "collision";
+    case AP_WHY_LDW: return "lane departure";
+    case AP_WHY_ESP: return "stability";
+    case AP_WHY_ABS: return "abs";
+    case AP_WHY_ACT: return "activation";
+    case AP_WHY_BUCKLE: return "seatbelt";
+    case AP_WHY_DOOR: return "door";
     default: return "none";
     }
 }
@@ -401,9 +509,33 @@ static void start_tick(automation_t *self)
     s_started = true;
 }
 
+static void note_switch(const can_tagged_frame_t *frame)
+{
+    dbc_msg_t msg;
+    dbc_sig_t mux, haz, buck;
+    int h, b;
+    if (!frame || frame->bus_id != BUS_VEH || frame->frame.id != 0x3C2 || frame->frame.extended ||
+        frame->frame.dlc < 8) {
+        return;
+    }
+    msg = dbc_msg("VCLEFT_switchStatus");
+    mux = dbc_sig(msg, "VCLEFT_switchStatusIndex");
+    haz = dbc_sig(msg, "VCLEFT_hazardButtonPressed");
+    buck = dbc_sig(msg, "VCLEFT_frontBuckleSwitch");
+    if (mux < 0 || haz < 0 || buck < 0) return;
+    if (dbc_unpack(frame->frame.data, mux) != g_dbc_signals[haz].mux_val) return;
+    h = (int)dbc_unpack(frame->frame.data, haz);
+    b = (int)dbc_unpack(frame->frame.data, buck);
+    portENTER_CRITICAL(&s_lock);
+    s_hazard_sw = h;
+    s_buckle = b;
+    s_mux_us = esp_timer_get_time();
+    portEXIT_CRITICAL(&s_lock);
+}
+
 static void ap_reengage_on_frame(automation_t *self, const can_tagged_frame_t *frame)
 {
-    (void)frame;
+    note_switch(frame);
     // NVS may have enabled us before the timer existed. After that, leave it running.
     if (s_mode == 0 || s_started) return;
     start_tick(self);
@@ -447,7 +579,10 @@ static void ap_reengage_on_tick(automation_t *self)
     portENTER_CRITICAL(&s_lock);
     firing = s_mode != 0 && s_sm.st == AP_ST_FIRE;
     portEXIT_CRITICAL(&s_lock);
-    if (firing) send_gear(gear);
+    if (firing) {
+        if (ap_reengage_pre_tx_hook) ap_reengage_pre_tx_hook();
+        send_gear(gear, turn);
+    }
 }
 
 static void ap_reengage_on_config(automation_t *self, uint8_t opcode, uint16_t value)

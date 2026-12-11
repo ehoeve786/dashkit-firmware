@@ -319,6 +319,27 @@ int main(void)
         }
     }
 
+    // 14. Motorola torsion-bar torque. Bytes match cantools for raw 2050 (0 Nm) and 2300 (2.5 Nm).
+    {
+        dbc_sig_t tq = sig("EPAS3S_sysStatus", "EPAS3S_torsionBarTorque");
+        dbc_sig_t eac = sig("EPAS3S_sysStatus", "EPAS3S_eacStatus");
+        uint8_t d[8];
+        const uint8_t nm0[8] = { 0x00, 0x00, 0x01, 0x00, 0x40, 0x00, 0x00, 0x00 };
+        const uint8_t nm25[8] = { 0x00, 0x00, 0x01, 0x1f, 0x80, 0x00, 0x40, 0x00 };
+        memset(d, 0, sizeof d);
+        dbc_pack(d, tq, 2050);
+        CHECK(memcmp(d, nm0, 8) == 0 && dbc_unpack(d, tq) == 2050 && dbc_raw_to_phys(tq, 2050) == 0.0,
+              "0 Nm torsion bar packs and unpacks");
+        memset(d, 0, sizeof d);
+        dbc_pack(d, tq, 2300);
+        dbc_pack(d, eac, 2);
+        CHECK(memcmp(d, nm25, 8) == 0 && dbc_unpack(d, tq) == 2300 && dbc_unpack(d, eac) == 2,
+              "2.5 Nm sits beside little-endian EAC_ACTIVE");
+        CHECK(g_dbc_signals[tq].big_endian == 1 && g_dbc_signals[eac].big_endian == 0,
+              "torque is Motorola, eac stays Intel");
+        CHECK(dbc_phys_to_raw(tq, 2.5) == 2300, "2.5 Nm raw is 2300");
+    }
+
     printf("\n%s\n", g_fail ? "TESTS FAILED" : "ALL TESTS PASSED");
     return g_fail ? 1 : 0;
 }

@@ -101,6 +101,12 @@ typedef enum {
     // Not 0x4F: that is the BLE read-only role (upstream PR #87).
     VC_CMD_SIGNAL_OFF_ENABLE = 0x53,
 
+    // --- Re-engage stock Autosteer after a lane change (SCCM_rightStalk 0x229) ---
+    // Config only, persisted in NVS (namespace "ap_reengage", key "mode").
+    // value: 0 = off (default), 1 = single down-pull, 2 = double down-pull.
+    // Not a DASHKIT_status bit. The app stores the value it wrote, same as signal-off.
+    VC_CMD_AP_REENGAGE = 0x54,
+
     // --- Compact CAN packets (see ble_stream.h) ---
     // Handled in the BLE layer, per connection, never queued: [0x52][1=on, 0=off]
     // (a zero high byte may follow). Not persisted; a reconnecting device starts

@@ -43,6 +43,7 @@ static ap_reengage_in_t car(int ap, int stalk)
     in.lss = 2;
     in.speed_kph = 50;
     in.stalk_tx_ok = true;
+    in.brake = 1;        // ESP_driverBrakeApply NOT_APPLIED. 0 and 2 are unsafe.
     in.eac = 2;          // EAC_ACTIVE. 0 is INHIBITED.
     in.esp_stab = 1;     // ON, not engaged
     in.buckle = 2;       // buckled
@@ -248,12 +249,20 @@ static void test_gates(void)
     in = car(2, 4);
     in.brake = 1;
     go(&sm, t + 10000, in);
-    CHECK(sm.why == AP_WHY_BRAKE, "brake pedal stops it");
+    CHECK(sm.st == AP_ST_ARMED, "brake not applied is fine");
+    in.brake = 2;
+    go(&sm, t + 20000, in);
+    CHECK(sm.why == AP_WHY_BRAKE, "driver applying brakes stops it");
     t = arm_at(&sm, 2, 4);
     in = car(2, 4);
-    in.brake = 2;
+    in.brake = 0;
     go(&sm, t + 10000, in);
-    CHECK(sm.why == AP_WHY_BRAKE, "invalid brake stops it");
+    CHECK(sm.why == AP_WHY_BRAKE, "brake not initialized stops it");
+    t = arm_at(&sm, 2, 4);
+    in = car(2, 4);
+    in.brake = 3;
+    go(&sm, t + 10000, in);
+    CHECK(sm.why == AP_WHY_BRAKE, "brake fault stops it");
 
     t = arm_at(&sm, 2, 4);
     in = car(2, 4);
@@ -332,10 +341,8 @@ static void test_pulls(void)
     CHECK(go(&single, ts + 70000, in) == 3 && single.st == AP_ST_FIRE, "single still DOWN_1 at 70 ms");
     CHECK(go(&single, ts + 80000, in) == 4, "single DOWN_2 at 80 ms");
     CHECK(go(&single, ts + 199000, in) == 4 && single.st == AP_ST_FIRE, "single still DOWN_2 at 199 ms");
-    CHECK(go(&single, ts + 200000, in) == 0 && single.st == AP_ST_COOLDOWN && single.why == AP_WHY_DONE,
-          "single pull ends at 200 ms");
-    CHECK(go(&single, ts + 1200000, in) == 0 && single.st == AP_ST_COOLDOWN,
-          "single does not pull again");
+    CHECK(go(&single, ts + 200000, in) == 0 && single.st == AP_ST_RETRY,
+          "single pull waits before another attempt");
 
     CHECK(go(&dbl, td + 80000, in) == 4, "double first DOWN_2");
     CHECK(go(&dbl, td + 200000, in) == 0 && dbl.st == AP_ST_FIRE, "double idle gap");
@@ -343,12 +350,12 @@ static void test_pulls(void)
     CHECK(go(&dbl, td + 320000, in) == 3 && dbl.st == AP_ST_FIRE, "second pull DOWN_1");
     CHECK(go(&dbl, td + 400000, in) == 4, "second pull DOWN_2");
     CHECK(go(&dbl, td + 510000, in) == 4 && dbl.st == AP_ST_FIRE, "second pull still going at 510 ms");
-    CHECK(go(&dbl, td + 520000, in) == 0 && dbl.st == AP_ST_COOLDOWN && dbl.why == AP_WHY_DONE,
-          "double pull ends at 520 ms");
-    CHECK(go(&dbl, td + 2000000, in) == 0 && dbl.st == AP_ST_COOLDOWN, "double does not pull again");
+    CHECK(go(&dbl, td + 520000, in) == 0 && dbl.st == AP_ST_RETRY, "double pull waits before another attempt");
 
     in.ap = 3;
-    go(&single, ts + 1300000, in);
+    go(&single, ts + 300000, in);
+    CHECK(single.st == AP_ST_COOLDOWN && single.why == AP_WHY_ACTIVE, "active during the retry wait stops");
+    go(&single, ts + 310000, in);
     CHECK(single.st == AP_ST_WATCH && single.was_active, "active again leaves cooldown");
     in.ap = 2;
     in.stalk = 4;
@@ -502,6 +509,7 @@ static void feed_safe(uint8_t *d)
     memset(d, 0, 8);
     pack(d, "ESP_status", "ESP_stabilityControlSts2", s_flip == FLIP_ESP ? 2 : 1);
     pack(d, "ESP_status", "ESP_absBrakeEvent2", s_flip == FLIP_ABS ? 1 : 0);
+    pack(d, "ESP_status", "ESP_driverBrakeApply", 1);
     observe("ESP_status", d);
 
     memset(d, 0, 8);
@@ -927,9 +935,100 @@ static void test_from_car(void)
     in = car(3, 8);
     go(&sm, t, in);
     in.ap = 1;
-    in.brake = 1;
+    in.brake = 2;
     go(&sm, t + 20000, in);
     CHECK(sm.st == AP_ST_WATCH && sm.why == AP_WHY_BRAKE, "watch decline: brake");
+}
+
+static void test_retry_and_cancel(void)
+{
+    ap_reengage_sm_t sm;
+    ap_reengage_in_t in;
+    int64_t t = fire_at(&sm, 1, 4);
+    in = car(2, 0);
+    CHECK(go(&sm, t + 200000, in) == 0 && sm.st == AP_ST_RETRY, "attempt 1 waits");
+    CHECK(go(&sm, t + 899000, in) == 0 && sm.st == AP_ST_RETRY, "699 ms is still the wait");
+    CHECK(go(&sm, t + 900000, in) == 3 && sm.st == AP_ST_FIRE, "attempt 2 starts");
+    CHECK(go(&sm, t + 1100000, in) == 0 && sm.st == AP_ST_RETRY, "attempt 2 waits");
+    CHECK(go(&sm, t + 1800000, in) == 3 && sm.st == AP_ST_FIRE, "attempt 3 starts");
+    CHECK(go(&sm, t + 2000000, in) == 0 && sm.st == AP_ST_COOLDOWN && sm.why == AP_WHY_DONE,
+          "the third attempt is the last");
+
+    t = fire_at(&sm, 1, 8);
+    in = car(2, 0);
+    CHECK(go(&sm, t + 200000, in) == 0 && sm.st == AP_ST_RETRY, "retry wait after attempt 1");
+    in.ap = 3;
+    CHECK(go(&sm, t + 400000, in) == 0 && sm.st == AP_ST_COOLDOWN && sm.why == AP_WHY_ACTIVE,
+          "active during attempt 2's wait stops");
+
+    t = fire_at(&sm, 1, 4);
+    in = car(2, 0);
+    go(&sm, t + 200000, in);
+    in.acc = 13;
+    CHECK(go(&sm, t + 300000, in) == 0 && sm.st == AP_ST_COOLDOWN && sm.why == AP_WHY_ACC,
+          "a gate during the retry wait aborts");
+
+    t = fire_at(&sm, 1, 4);
+    in = car(2, 0);
+    go(&sm, t + 200000, in);
+    CHECK(go(&sm, t + 6000000, in) == 0 && sm.st == AP_ST_COOLDOWN && sm.why == AP_WHY_DONE,
+          "the 6 s budget ends the retries");
+
+    ap_reengage_sm_init(&sm);
+    sm.mode = 1;
+    t = 1000000;
+    in = car(3, 8);
+    in.brake = 2;
+    go(&sm, t, in);
+    in.brake = 1;
+    go(&sm, t + 100000, in);
+    in.ap = 2;
+    CHECK(go(&sm, t + 200000, in) == 0 && sm.st == AP_ST_WATCH && sm.why == AP_WHY_BRAKE,
+          "a brake released 200 ms ago still blocks arming");
+    in.ap = 3;
+    go(&sm, t + 200000 + 800000, in);
+    in.ap = 2;
+    CHECK(go(&sm, t + 200000 + 810000, in) == 0 && sm.st == AP_ST_ARMED,
+          "arming works once the 750 ms brake latch expires");
+
+    t = arm_at(&sm, 1, 4);
+    in = car(2, 4);
+    in.gear_stalk = 1;
+    CHECK(go(&sm, t + 10000, in) == 0 && sm.st == AP_ST_ARMED, "stalk up while the blinker is on is remembered");
+    in.gear_stalk = 0;
+    in.stalk = 0;
+    CHECK(go(&sm, t + 20000, in) == 0 && sm.st == AP_ST_SETTLE, "blinker off enters settle");
+    CHECK(go(&sm, t + 30000, in) == 0 && sm.st == AP_ST_COOLDOWN && sm.why == AP_WHY_STALK,
+          "stalk up 20 ms ago still aborts the settle");
+
+    t = arm_at(&sm, 1, 8);
+    in = car(2, 8);
+    in.gear_stalk = 2;
+    go(&sm, t + 10000, in);
+    in.gear_stalk = 0;
+    in.stalk = 0;
+    CHECK(go(&sm, t + 10000 + 800000, in) == 0 && sm.st == AP_ST_SETTLE,
+          "settle proceeds after the stalk-up latch expires");
+    CHECK(go(&sm, t + 10000 + 1200000, in) == 3 && sm.st == AP_ST_FIRE, "and then the pull");
+
+    t = arm_at(&sm, 1, 4);
+    in = car(2, 4);
+    in.autopark = 1;
+    CHECK(go(&sm, t + 10000, in) == 0 && sm.st == AP_ST_COOLDOWN && sm.why == AP_WHY_AUTOPARK,
+          "autopark ready aborts an arm");
+    ap_reengage_sm_init(&sm);
+    sm.mode = 1;
+    in = car(3, 4);
+    in.autopark = 1;
+    go(&sm, t, in);
+    in.ap = 2;
+    CHECK(go(&sm, t + 20000, in) == 0 && sm.st == AP_ST_WATCH && sm.why == AP_WHY_AUTOPARK,
+          "autopark blocks a new arm");
+    in.autopark = 0;
+    in.ap = 3;
+    go(&sm, t + 30000, in);
+    in.ap = 2;
+    CHECK(go(&sm, t + 40000, in) == 0 && sm.st == AP_ST_ARMED, "idle autopark arms");
 }
 
 int main(void)
@@ -942,6 +1041,7 @@ int main(void)
     test_aborts();
     test_safeguards();
     test_from_car();
+    test_retry_and_cancel();
     test_tick();
     test_can_gates();
     printf("%s\n", g_fail ? "TESTS FAILED" : "ALL TESTS PASSED");

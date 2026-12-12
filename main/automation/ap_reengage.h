@@ -14,6 +14,10 @@
 #define AP_REENGAGE_PULL_DOWN2_MS 120
 #define AP_REENGAGE_PULL_GAP_MS   120   // idle between the two pulls
 #define AP_REENGAGE_STALK_LATCH_MS 2000  // remember a full detent after it returns to idle
+#define AP_REENGAGE_CANCEL_LATCH_MS 750   // recent brake apply or right-stalk up
+#define AP_REENGAGE_MAX_RETRIES     3     // pull attempts per armed cycle
+#define AP_REENGAGE_RETRY_WAIT_MS   700   // pause between attempts
+#define AP_REENGAGE_RETRY_BUDGET_MS 6000  // from the first pull of the cycle
 
 // |SCCM_steeringAngleSpeed|, deg/s. Scale 0.5, offset -4096. Not the raw angle.
 #define AP_REENGAGE_MAX_STEER_RATE_DPS    20.0
@@ -34,6 +38,7 @@ typedef enum {
     AP_ST_ARMED,
     AP_ST_SETTLE,
     AP_ST_FIRE,
+    AP_ST_RETRY,
     AP_ST_COOLDOWN,
 } ap_reengage_st_t;
 
@@ -61,6 +66,7 @@ typedef enum {
     AP_WHY_ACT,
     AP_WHY_BUCKLE,
     AP_WHY_DOOR,
+    AP_WHY_AUTOPARK,
 } ap_reengage_why_t;
 
 // -1 (or speed_kph < 0) means missing or stale. turn 4 = stalk up = right, 8 = stalk down = left.
@@ -69,9 +75,13 @@ typedef enum {
 // from chassis 0x370. fcw, side_warn, and side_inhibit are chassis DAS_status.
 // side collision avoid and lane departure are not gates (stuck on this car).
 // steer_valid is 1 only when 0x129 is fresh and SCCM_steeringAngleValidity is VALID.
-// esp_stab 2 = engaged, 3 = faulted. buckle 2 = buckled. door 2 = closed.
+// brake is ESP_driverBrakeApply: 1 = not applied. Anything else is braking.
+// gear_stalk is the car's 0x229 SCCM_gearStalkStatus (RX only). 1 and 2 are stalk up.
+// autopark is 0 when chassis DAS autopark flags are idle. esp_stab 2 = engaged, 3 = faulted.
+// buckle 2 = buckled. door 2 = closed.
 typedef struct {
     int ap, acc, gear, stalk, blind_l, blind_r, hands, lss, brake, lamp_l, lamp_r;
+    int gear_stalk, autopark;
     double speed_kph;
     bool stalk_tx_ok;
     int hazard_sw, hazard_das, hazard_front;
@@ -89,8 +99,9 @@ typedef struct {
     int turn; // 4 or 8, latched at arm
     bool was_active;
     int stalk_latched; // 4 or 8 while Autosteer was active, else 0
-    int64_t stalk_latched_us;
-    int64_t glitch_us, arm_us, settle_us, fire_us;
+    int attempts;      // finished pull attempts this arm
+    int64_t stalk_latched_us, cancel_brake_us, cancel_stalk_us;
+    int64_t glitch_us, arm_us, settle_us, fire_us, retry_us, budget_us;
 } ap_reengage_sm_t;
 
 void ap_reengage_sm_init(ap_reengage_sm_t *sm);

@@ -55,6 +55,8 @@ static bool stalk_full(int stalk)
     return stalk == 4 || stalk == 8; // UP_2 right, DOWN_2 left. Half is 2 and 6.
 }
 
+static bool cancel_recent(const ap_reengage_sm_t *sm, int64_t now, ap_reengage_why_t *why);
+
 static bool lamps_off(const ap_reengage_in_t *in)
 {
     return in->lamp_l == 0 && in->lamp_r == 0;
@@ -86,14 +88,14 @@ static bool gates(const ap_reengage_in_t *in, int turn, ap_reengage_why_t *why)
         in->hazard_sw < 0 || in->hazard_das < 0 || in->hazard_front < 0 || in->eac < 0 ||
         in->fcw < 0 || in->side_warn < 0 || in->side_inhibit < 0 ||
         in->esp_stab < 0 || in->abs_evt < 0 || in->act_fail < 0 || in->buckle < 0 ||
-        in->door < 0 || in->hazard_das == 3) {
+        in->door < 0 || in->autopark < 0 || in->hazard_das == 3) {
         *why = AP_WHY_STALE;
         return false;
     }
     if (in->acc != 4) { *why = AP_WHY_ACC; return false; }
     if (in->gear != 4) { *why = AP_WHY_GEAR; return false; }
     if (in->speed_kph < AP_REENGAGE_MIN_KPH) { *why = AP_WHY_SPEED; return false; }
-    if (in->brake != 0) { *why = AP_WHY_BRAKE; return false; }
+    if (in->brake != 1) { *why = AP_WHY_BRAKE; return false; }
     if (in->hands != 0 && in->hands != 1) { *why = AP_WHY_HANDS; return false; }
     if (in->lss == 0) { *why = AP_WHY_LSS; return false; }
     if (in->hazard_sw == 1 || in->hazard_das == 1 || in->hazard_front != 0) {
@@ -110,6 +112,7 @@ static bool gates(const ap_reengage_in_t *in, int turn, ap_reengage_why_t *why)
     if (in->act_fail != 0) { *why = AP_WHY_ACT; return false; }
     if (in->buckle != 2) { *why = AP_WHY_BUCKLE; return false; }
     if (in->door != 2) { *why = AP_WHY_DOOR; return false; }
+    if (in->autopark != 0) { *why = AP_WHY_AUTOPARK; return false; }
     if (turn != 4 && turn != 8) { *why = AP_WHY_STALK; return false; }
     if ((turn == 8 ? in->blind_l : in->blind_r) != 0) { *why = AP_WHY_BLIND; return false; }
     return true;
@@ -145,6 +148,8 @@ static void enter_armed(ap_reengage_sm_t *sm, int64_t now, int turn)
     sm->glitch_us = 0;
     sm->was_active = false;
     sm->stalk_latched = 0;
+    sm->attempts = 0;
+    sm->budget_us = 0;
 }
 
 static int pull_gear(int mode, int elapsed_ms, bool *done)
@@ -176,11 +181,15 @@ static int step_fire(ap_reengage_sm_t *sm, int64_t now, const ap_reengage_in_t *
     if (in->ap < 0) { cooldown(sm, AP_WHY_STALE); return 0; }
     if (ap_is_active(in->ap)) { cooldown(sm, AP_WHY_ACTIVE); return 0; }
     if (in->ap != 2) { cooldown(sm, AP_WHY_AP); return 0; }
-    if (!gates(in, sm->turn, &why)) { cooldown(sm, why); return 0; }
+    if (!gates(in, sm->turn, &why) || cancel_recent(sm, now, &why)) { cooldown(sm, why); return 0; }
     if (in->stalk != 0 || in->lamp_l > 0 || in->lamp_r > 0) { cooldown(sm, AP_WHY_STALK); return 0; }
     if (!steer_settled(in)) {
         sm->st = AP_ST_SETTLE;
         sm->settle_us = now;
+        return 0;
+    }
+    if (sm->budget_us && now - sm->budget_us >= (int64_t)AP_REENGAGE_RETRY_BUDGET_MS * 1000) {
+        cooldown(sm, AP_WHY_DONE);
         return 0;
     }
     {
@@ -188,8 +197,33 @@ static int step_fire(ap_reengage_sm_t *sm, int64_t now, const ap_reengage_in_t *
         if (age < 0 || age > 2000000) { cooldown(sm, AP_WHY_DONE); return 0; }
         gear = pull_gear(sm->mode, (int)(age / 1000), &done);
     }
-    if (done) { cooldown(sm, AP_WHY_DONE); return 0; }
-    return gear;
+    if (!done) return gear;
+    sm->attempts++;
+    if (sm->attempts >= AP_REENGAGE_MAX_RETRIES) { cooldown(sm, AP_WHY_DONE); return 0; }
+    sm->st = AP_ST_RETRY;
+    sm->retry_us = now;
+    return 0;
+}
+
+static int step_retry(ap_reengage_sm_t *sm, int64_t now, const ap_reengage_in_t *in)
+{
+    ap_reengage_why_t why = AP_WHY_NONE;
+    if (now - sm->arm_us >= (int64_t)AP_REENGAGE_ARM_MS * 1000) { cooldown(sm, AP_WHY_TIMEOUT); return 0; }
+    if (sm->budget_us && now - sm->budget_us >= (int64_t)AP_REENGAGE_RETRY_BUDGET_MS * 1000) {
+        cooldown(sm, AP_WHY_DONE);
+        return 0;
+    }
+    if (in->ap < 0) { cooldown(sm, AP_WHY_STALE); return 0; }
+    if (ap_is_active(in->ap)) { cooldown(sm, AP_WHY_ACTIVE); return 0; }
+    if (in->ap != 2) { cooldown(sm, AP_WHY_AP); return 0; }
+    if (!gates(in, sm->turn, &why) || cancel_recent(sm, now, &why)) { cooldown(sm, why); return 0; }
+    if (in->stalk != 0 || in->lamp_l > 0 || in->lamp_r > 0) { cooldown(sm, AP_WHY_STALK); return 0; }
+    if (!in->stalk_tx_ok) { cooldown(sm, AP_WHY_TX); return 0; }
+    if (!steer_settled(in)) { sm->retry_us = now; return 0; }
+    if (now - sm->retry_us < (int64_t)AP_REENGAGE_RETRY_WAIT_MS * 1000) return 0;
+    sm->st = AP_ST_FIRE;
+    sm->fire_us = now;
+    return step_fire(sm, now, in);
 }
 
 static int step_settle(ap_reengage_sm_t *sm, int64_t now, const ap_reengage_in_t *in)
@@ -198,7 +232,7 @@ static int step_settle(ap_reengage_sm_t *sm, int64_t now, const ap_reengage_in_t
     bool waiting = false;
     if (now - sm->arm_us >= (int64_t)AP_REENGAGE_ARM_MS * 1000) { cooldown(sm, AP_WHY_TIMEOUT); return 0; }
     if (!ap_waiting(sm, in->ap, &waiting)) return 0;
-    if (!gates(in, sm->turn, &why)) { cooldown(sm, why); return 0; }
+    if (!gates(in, sm->turn, &why) || cancel_recent(sm, now, &why)) { cooldown(sm, why); return 0; }
     if (waiting) { sm->st = AP_ST_ARMED; return 0; }
     if (in->stalk == sm->turn) { sm->st = AP_ST_ARMED; return 0; }
     if (in->stalk != 0) { cooldown(sm, AP_WHY_STALK); return 0; }
@@ -208,6 +242,7 @@ static int step_settle(ap_reengage_sm_t *sm, int64_t now, const ap_reengage_in_t
     if (now - sm->settle_us >= (int64_t)AP_REENGAGE_SETTLE_MS * 1000) {
         sm->st = AP_ST_FIRE;
         sm->fire_us = now;
+        if (!sm->budget_us) sm->budget_us = now;
         sm->glitch_us = 0;
         return step_fire(sm, now, in);
     }
@@ -234,11 +269,36 @@ static int step_armed(ap_reengage_sm_t *sm, int64_t now, const ap_reengage_in_t 
 static bool arm_ok(const ap_reengage_in_t *in, ap_reengage_why_t *why)
 {
     if (in->acc != 4) { *why = AP_WHY_ACC; return false; }
-    if (in->gear < 0 || in->brake < 0 || in->speed_kph < 0) { *why = AP_WHY_STALE; return false; }
+    if (in->gear < 0 || in->brake < 0 || in->speed_kph < 0 || in->autopark < 0) {
+        *why = AP_WHY_STALE;
+        return false;
+    }
     if (in->gear != 4) { *why = AP_WHY_GEAR; return false; }
     if (in->speed_kph < AP_REENGAGE_MIN_KPH) { *why = AP_WHY_SPEED; return false; }
-    if (in->brake != 0) { *why = AP_WHY_BRAKE; return false; }
+    if (in->brake != 1) { *why = AP_WHY_BRAKE; return false; }
+    if (in->autopark != 0) { *why = AP_WHY_AUTOPARK; return false; }
     return true;
+}
+
+static void note_cancel(ap_reengage_sm_t *sm, int64_t now, const ap_reengage_in_t *in)
+{
+    if (in->brake >= 0 && in->brake != 1) sm->cancel_brake_us = now;
+    // 1 and 2 are UP_1 and UP_2 on the car's 0x229. Our own pull is 3 or 4 and is not observed.
+    if (in->gear_stalk == 1 || in->gear_stalk == 2) sm->cancel_stalk_us = now;
+}
+
+static bool cancel_recent(const ap_reengage_sm_t *sm, int64_t now, ap_reengage_why_t *why)
+{
+    int64_t limit = (int64_t)AP_REENGAGE_CANCEL_LATCH_MS * 1000;
+    if (sm->cancel_brake_us && now - sm->cancel_brake_us <= limit) {
+        *why = AP_WHY_BRAKE;
+        return true;
+    }
+    if (sm->cancel_stalk_us && now - sm->cancel_stalk_us <= limit) {
+        *why = AP_WHY_STALK;
+        return true;
+    }
+    return false;
 }
 
 static int stalk_side(int stalk)
@@ -281,6 +341,8 @@ static void watch_decline(ap_reengage_sm_t *sm, const ap_reengage_in_t *in, ap_r
     else if (why == AP_WHY_ACC) ESP_LOGI(TAG, "watch: acc=%d", in->acc);
     else if (why == AP_WHY_GEAR || why == AP_WHY_BRAKE || why == AP_WHY_SPEED || why == AP_WHY_STALE) {
         ESP_LOGI(TAG, "watch: brake/gear/speed");
+    } else if (why == AP_WHY_AUTOPARK) {
+        ESP_LOGI(TAG, "watch: autopark");
     }
 }
 
@@ -297,6 +359,10 @@ static int step_watch(ap_reengage_sm_t *sm, int64_t now, const ap_reengage_in_t 
     if ((in->ap == 1 || in->ap == 2) && sm->was_active) {
         note_stalk(sm, now, in->stalk);
         turn = held_turn(sm, now, in->stalk);
+        if (turn && cancel_recent(sm, now, &why)) {
+            watch_decline(sm, in, why);
+            return 0;
+        }
         if (turn && arm_ok(in, &why)) {
             enter_armed(sm, now, turn);
             return 0;
@@ -343,10 +409,12 @@ int ap_reengage_sm_step(ap_reengage_sm_t *sm, int64_t now_us, const ap_reengage_
         ap_reengage_sm_reset(sm);
         return 0;
     }
+    note_cancel(sm, now_us, in);
     switch (sm->st) {
     case AP_ST_ARMED:    return step_armed(sm, now_us, in);
     case AP_ST_SETTLE:   return step_settle(sm, now_us, in);
     case AP_ST_FIRE:     return step_fire(sm, now_us, in);
+    case AP_ST_RETRY:    return step_retry(sm, now_us, in);
     case AP_ST_COOLDOWN:
         if (ap_is_active(in->ap)) {
             sm->st = AP_ST_WATCH;
@@ -395,7 +463,10 @@ static void read_inputs(ap_reengage_in_t *in)
     in->lss = raw_fresh(BUS_VEH, "DAS_status_39B", "DAS_lssState", DAS_FRESH_MS);
     in->acc = raw_fresh(BUS_CH, "DAS_control", "DAS_accState", ACC_FRESH_MS);
     in->gear = raw_fresh(BUS_CH, "DI_systemStatus", "DI_gear", DI_FRESH_MS);
-    in->brake = raw_fresh(BUS_CH, "DI_systemStatus", "DI_brakePedalState", DI_FRESH_MS);
+    // 1 = not applied. 0x118 DI_brakePedalState stays 2 on this car, so it is not the brake.
+    in->brake = raw_fresh(BUS_CH, "ESP_status", "ESP_driverBrakeApply", AP_REENGAGE_ESP_FRESH_MS);
+    // Car RX only. can_send does not write the cache, and a pull is gear 3 or 4, not 1 or 2.
+    in->gear_stalk = raw_fresh(BUS_VEH, "SCCM_rightStalk", "SCCM_gearStalkStatus", TX_FRESH_MS);
     in->stalk = raw_fresh(BUS_VEH, "SCCM_leftStalk", "SCCM_turnIndicatorStalkStatus", STALK_FRESH_MS);
     in->lamp_l = raw_fresh(BUS_VEH, "VCLEFT_lightStatus", "VCLEFT_turnSignalStatus", LAMP_FRESH_MS);
     in->lamp_r = raw_fresh(BUS_VEH, "VCRIGHT_lightStatus", "VCRIGHT_turnSignalStatus", LAMP_FRESH_MS);
@@ -415,6 +486,14 @@ static void read_inputs(ap_reengage_in_t *in)
     in->fcw = raw_fresh(BUS_CH, "DAS_status", "DAS_forwardCollisionWarning", AP_REENGAGE_DAS_CH_FRESH_MS);
     in->side_warn = raw_fresh(BUS_CH, "DAS_status", "DAS_sideCollisionWarning", AP_REENGAGE_DAS_CH_FRESH_MS);
     in->side_inhibit = raw_fresh(BUS_CH, "DAS_status", "DAS_sideCollisionInhibit", AP_REENGAGE_DAS_CH_FRESH_MS);
+    // 0x39B has no autopark field. Chassis DAS_status defines byte 3 bits 0-2.
+    {
+        int ready = raw_fresh(BUS_CH, "DAS_status", "DAS_autoparkReady", AP_REENGAGE_DAS_CH_FRESH_MS);
+        int parked = raw_fresh(BUS_CH, "DAS_status", "DAS_autoParked", AP_REENGAGE_DAS_CH_FRESH_MS);
+        int wait = raw_fresh(BUS_CH, "DAS_status", "DAS_autoparkWaitingForBrake", AP_REENGAGE_DAS_CH_FRESH_MS);
+        if (ready < 0 || parked < 0 || wait < 0) in->autopark = -1;
+        else in->autopark = (ready || parked || wait) ? 1 : 0;
+    }
     in->steer_valid = 0;
     if (raw_fresh(BUS_CH, "SCCM_steeringAngleSensor", "SCCM_steeringAngleValidity",
                   AP_REENGAGE_STEER_FRESH_MS) == 1 &&
@@ -487,6 +566,7 @@ static const char *why_name(ap_reengage_why_t why)
     case AP_WHY_ACT: return "activation";
     case AP_WHY_BUCKLE: return "seatbelt";
     case AP_WHY_DOOR: return "door";
+    case AP_WHY_AUTOPARK: return "autopark";
     default: return "none";
     }
 }

@@ -10,11 +10,14 @@ Only messages listed in dbc/used_messages.txt (plus ALL of their signals) are
 emitted, to keep flash usage bounded.
 
 Layout assumptions (asserted, fail loud on violation):
-  * Every emitted signal is little-endian (Intel). For little-endian, cantools'
-    `signal.start` IS the LSB DBC start bit, so we emit it verbatim. A big-endian
-    signal would need different handling and indicates a bad include -> error.
+  * Little-endian (Intel): cantools' `signal.start` is the LSB. Emitted with
+    big_endian = 0.
+  * Big-endian (Motorola): `signal.start` is the MSB. Emitted with big_endian = 1.
+    The engine walks down the byte, then to bit 7 of the next byte.
   * Checksum signal (strict): name == <Msg>Checksum, 8 bits, little-endian.
     *CRC/*Crc and the 1-bit ESP_a* checks are intentionally NOT matched.
+    SCCM_rightStalk is the one exception: its checksum is a lookup (DBC_CKSUM_SCCM_RIGHT),
+    not the Tesla byte-sum. Every other *Checksum stays byte-sum.
   * Counter signal: name == <Msg>Counter (any width; DI_*Counter is 3-bit).
 """
 
@@ -150,11 +153,9 @@ def generate(dbc_path, manifest_path, out_c, out_h):
 
         for sig in sigs:
             bo = signal_byte_order(sig)
-            if bo != "little_endian":
+            if bo not in ("little_endian", "big_endian"):
                 sys.stderr.write(
-                    "error: signal %s.%s is big-endian (byte_order=%s); the "
-                    "engine only supports little-endian. Remove the message "
-                    "from the whitelist or extend the engine.\n"
+                    "error: signal %s.%s has unknown byte_order=%s\n"
                     % (msg.name, sig.name, bo))
                 sys.exit(1)
 
@@ -166,7 +167,9 @@ def generate(dbc_path, manifest_path, out_c, out_h):
                 if checksum_idx != -1:
                     warnings.append("multiple checksum candidates in %s" % msg.name)
                 checksum_idx = gidx
-                checksum_algo = "DBC_CKSUM_TESLA_BYTESUM"
+                # 0x229's real checksum is a counter lookup, not the byte-sum.
+                checksum_algo = ("DBC_CKSUM_SCCM_RIGHT" if msg.name == "SCCM_rightStalk"
+                                 else "DBC_CKSUM_TESLA_BYTESUM")
             elif sig.name.endswith("Checksum") or sig.name.endswith("CRC") \
                     or sig.name.endswith("Crc"):
                 # Ambiguous near-miss: a *Checksum that is not 8-bit/LE, or a CRC.
@@ -216,13 +219,15 @@ def generate(dbc_path, manifest_path, out_c, out_h):
     h.append("typedef enum {")
     h.append("    DBC_CKSUM_NONE = 0,")
     h.append("    DBC_CKSUM_TESLA_BYTESUM = 1,")
+    h.append("    DBC_CKSUM_SCCM_RIGHT = 2, // 0x229 lookup, not the byte-sum")
     h.append("} dbc_checksum_algo_t;")
     h.append("")
     h.append("typedef struct {")
     h.append("    const char *name;")
-    h.append("    uint16_t start_bit;   // LSB position (little-endian / Intel)")
+    h.append("    uint16_t start_bit;   // little-endian: LSB. big-endian (Motorola): MSB")
     h.append("    uint8_t  length;      // signal width in bits")
     h.append("    uint8_t  is_signed;   // 1 = two's complement")
+    h.append("    uint8_t  big_endian;  // 1 = Motorola. Bits walk down the byte, then to the next.")
     h.append("    double   scale;       // phys = raw * scale + offset")
     h.append("    double   offset;")
     h.append("    int16_t  mux_sel_sig; // g_dbc_signals index of selector, or -1")
@@ -275,9 +280,10 @@ def generate(dbc_path, manifest_path, out_c, out_h):
             c.append("    // ---- %s (0x%03X) ----" % (msg.name, msg.frame_id))
             cur_msg = msg.name
         mux_sel, mux_val = mux_info(msg, sig)
-        c.append('    { "%s", %d, %d, %d, %s, %s, %d, %d },' % (
+        c.append('    { "%s", %d, %d, %d, %d, %s, %s, %d, %d },' % (
             sig.name, sig.start, sig.length,
             1 if sig.is_signed else 0,
+            1 if signal_byte_order(sig) == "big_endian" else 0,
             c_float(sig.scale), c_float(sig.offset),
             mux_sel, mux_val))
     c.append("};")

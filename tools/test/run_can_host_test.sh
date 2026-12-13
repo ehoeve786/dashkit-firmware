@@ -28,6 +28,21 @@ else
     exit 1
 fi
 
+echo "==> Autosteer re-engage"
+cc -std=gnu11 -Wall -Wextra -Werror "${SAN[@]}" "${INC[@]}" \
+   -I "${REPO_ROOT}/main/automation" -I "${REPO_ROOT}/main/controls" \
+   "${SCRIPT_DIR}/test_ap_reengage.c" \
+   "${REPO_ROOT}/main/automation/ap_reengage.c" \
+   "${REPO_ROOT}/main/can/dbc/dbc.c" \
+   "${REPO_ROOT}/main/can/dbc/dbc_generated.c" \
+   -lm -o "${OUT}/test_ap_reengage"
+if "${OUT}/test_ap_reengage" > "${OUT}/test_ap_reengage.log" 2>&1; then
+    tail -1 "${OUT}/test_ap_reengage.log"
+else
+    cat "${OUT}/test_ap_reengage.log"
+    exit 1
+fi
+
 echo "==> MCP251xFD core"
 cc -std=gnu11 -Wall -Wextra -Werror "${SAN[@]}" "${INC[@]}" \
    "${SCRIPT_DIR}/test_can_stream.c" \

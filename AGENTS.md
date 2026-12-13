@@ -4,7 +4,7 @@ This file lives on `comma-via-dashkit`, the daily branch (it was first written o
 
 ESP32-S3 firmware for [DashKit](https://cardashkit.com) (CarDashKit): a Tesla controller and dashboard. BLE vehicle-command key plus two CAN buses (chassis and vehicle, each an MCP2518FD). C, ESP-IDF, MIT. Fork of [softwiredtech/dashkit-firmware](https://github.com/softwiredtech/dashkit-firmware). `version.txt` is 0.3.2. The README shows 0.3.2 and SPI 16 MHz (merged `42a891d`, 2026-12-10).
 
-`wifi-stream` tip when this was first written: `832389535a` (branch deleted since). Fork `main` was synced to upstream `main` on 2026-12-10: both `09ab59a267` (`#130`, SPI at 16 MHz, already on the daily branch). Check again before treating the mains as the same. Leave shared branches un-rewritten.
+`wifi-stream` tip when this was first written: `832389535a` (branch deleted since). Fork `main` = upstream `main` = `40fa70a` (`#134`, one 20 ms deadline per CAN batch) on 2026-12-13. Check again before treating the mains as the same. Leave shared branches un-rewritten.
 
 ## Repository structure
 
@@ -155,5 +155,5 @@ Delete a fork branch only once its work is merged into upstream `main` (owner, 2
 
 Short commit subjects. PR body, when there is a PR: the bug, the fix, and how it was tested. Say when the check was host-only. Leave shared branches un-rewritten.
 
-## Upstream-ready branch (planned)
-See HANDOFF.md "Upstream-ready Bluetooth speedup". On hold since 2026-12-09 (owner): no rebase, no upstream PR. Branches `upstream/bluetooth-speedup` are built from upstream `main` by hand-porting per topic; do not cherry-pick fork-only work (op queue, 0x4F/0x52, per-device stream). Fork only; upstream PRs need the owner's explicit OK.
+## Upstream PRs
+See HANDOFF.md "Upstream-ready Bluetooth speedup". Open (2026-12-13): #103, #111, #121, #132 (build id), #133 (encrypt at connect + 15 ms, `upstream/bluetooth-speedup-2` `c7b4611`), #135, #136. Branches `upstream/bluetooth-speedup` are built from upstream `main` by hand-porting per topic; do not cherry-pick fork-only work (op queue, 0x4F/0x52, per-device stream). Fork only; upstream PRs need the owner's explicit OK.

@@ -27,6 +27,9 @@
 #define FIFOSTA_TFNRFNIF    (1u << 0)    // RX: not empty / TX: not full
 #define FIFOSTA_TFERFFIF    (1u << 2)    // RX: full
 #define FIFOSTA_RXOVIF      (1u << 3)    // RX: a frame was dropped (sticky)
+#define FIFOSTA_TXATIF      (1u << 4)    // TX: attempts used up
+#define FIFOSTA_TXABT       (1u << 7)    // TX: a frame was aborted
+#define FIFOCON_TXAT_3      (1u << 21)   // TX: three attempts (needs C1CON.RTXAT)
 #define FIFOSTA_FIFOCI(sta) (((sta) >> 8) & 0x1F)   // RX: index the next frame is stored at
 
 // Filter control byte: enabled, storing into FIFO n.
@@ -35,7 +38,9 @@
 
 // FIFOCON values we configure, so run-time writes need no read-modify-write.
 #define RX_CON(depth)   ((((uint32_t)(depth) - 1) << FIFOCON_FSIZE_SHIFT) | FIFOCON_TFNRFNIE | MCP251XFD_RX_TIMESTAMP_ENABLE)
-#define TX_CON          ((((uint32_t)MCPFD_TX_DEPTH - 1) << FIFOCON_FSIZE_SHIFT) | FIFOCON_TXEN)
+// Three attempts, not unlimited: two nodes sending one id with different data would otherwise retry into
+// each other until one of them is near bus-off (bus 1 TEC 246 on 2026-12-14, the car's 0x334 gone for 1.5 s).
+#define TX_CON          ((((uint32_t)MCPFD_TX_DEPTH - 1) << FIFOCON_FSIZE_SHIFT) | FIFOCON_TXEN | FIFOCON_TXAT_3)
 
 // ---------------------------------------------------------------------------
 // SPI helpers (caller holds the device lock)
@@ -328,6 +333,20 @@ esp_err_t mcpfd_stream_send(mcpfd_stream_t *s, const can_frame_t *frame)
     if (err != ESP_OK) return err;
     uint32_t sta = le32(s->reg_rx + 2);
     uint32_t ua  = le32(s->reg_rx + 6);
+    if (sta & (FIFOSTA_TXATIF | FIFOSTA_TXABT)) {
+        // A frame used up its attempts and would go out late on the next TXREQ: drop what is queued.
+        err = reg_write32(s, REG_C1FIFOCON(MCPFD_FIFO_TX), TX_CON | FIFOCON_FRESET);
+        if (err == ESP_OK) err = reg_write32(s, REG_C1FIFOSTA(MCPFD_FIFO_TX), 0);   // clears TXATIF
+        for (int i = 0; err == ESP_OK && i < 8; i++) {
+            err = reg_read(s, REG_C1FIFOCON(MCPFD_FIFO_TX), 4);
+            if (err == ESP_OK && !(le32(s->reg_rx + 2) & FIFOCON_FRESET)) break;
+        }
+        if (err == ESP_OK) err = reg_read(s, REG_C1FIFOSTA(MCPFD_FIFO_TX), 8);
+        if (err != ESP_OK) return err;
+        s->stats.tx_aborted++;
+        sta = le32(s->reg_rx + 2);
+        ua  = le32(s->reg_rx + 6);
+    }
     if (!(sta & FIFOSTA_TFNRFNIF)) {
         s->stats.tx_full++;
         return ESP_ERR_NO_MEM;

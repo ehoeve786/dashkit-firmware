@@ -57,6 +57,7 @@ static const char *TAG = "mcp251xfd";
 #define C1CON_OPMOD_SHIFT   21
 #define C1CON_OPMOD_MASK    (0x7 << C1CON_OPMOD_SHIFT)
 #define C1CON_TXQEN         (1 << 20)
+#define C1CON_RTXAT         (1 << 16)  // FIFOCON.TXAT limits retries (3 on the TX FIFO)
 #define C1CON_STEF          (1 << 19)
 #define C1CON_ISOCRCEN      (1 << 5)
 #define C1CON_PXEDIS        (1 << 6)
@@ -123,6 +124,7 @@ typedef struct {
     uint32_t            stall_max_min_us;  // the same since the last health line
     volatile bool       stream_ready;      // filters programmed, chip in normal mode
     mcpfd_stats_t       stats_reported;    // snapshot at the last report
+    uint8_t             tec_logged, rec_logged; // error counters at the last errors line
     uint8_t             health_reports;    // reports since the last health line
     volatile uint32_t   step_max_us;       // longest single service step
     volatile uint32_t   busy_gap_max_us;   // longest gap between steps while frames were waiting
@@ -439,6 +441,19 @@ static void overflow_report_cb(void *arg)
                  (unsigned long)now.tx_frames, (unsigned long)now.tx_full,
                  (unsigned long)step_max, (unsigned long)gap_max);
     }
+    // To the 5 s: a line whenever TEC or REC rose, or a frame was dropped after its 3 attempts.
+    {
+        uint32_t trec = ctx->err_trec;
+        uint8_t tec = got ? (uint8_t)(trec >> 8) : ctx->tec_logged, rec = got ? (uint8_t)trec : ctx->rec_logged;
+        uint32_t dropped = now.tx_aborted - was->tx_aborted;
+        if (tec > ctx->tec_logged || rec > ctx->rec_logged || dropped) {
+            ESP_LOGW(TAG, "bus%u errors: TEC %u, REC %u, %s%s, %lu tx dropped after 3 attempts (%lu since boot)",
+                     ctx->bus_id, tec, rec, (trec >> 21) & 1 ? "bus off" : (trec >> 20) & 1 ? "tx passive" : "tx active",
+                     (trec >> 19) & 1 ? ", rx passive" : "", (unsigned long)dropped, (unsigned long)now.tx_aborted);
+        }
+        ctx->tec_logged = tec;
+        ctx->rec_logged = rec;
+    }
     if (can_diag_enabled()) {
         uint8_t d[8];
         can_diag_put16(d, (rx - rx_was) / secs);
@@ -630,6 +645,7 @@ static esp_err_t iface_init(can_interface_t *self)
     con &= ~C1CON_PXEDIS;  // Allow protocol exception (graceful CAN FD handling)
     con &= ~C1CON_STEF;    // Disable TEF
     con &= ~C1CON_TXQEN;   // Disable TXQ, we use FIFO 2 for TX
+    con |= C1CON_RTXAT;    // TX FIFO: 3 attempts per frame, not unlimited
     write_reg32(ctx, REG_C1CON, con);
 
     // Configure FIFOs and filters

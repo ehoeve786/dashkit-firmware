@@ -184,9 +184,8 @@ static esp_err_t read_reg32(mcp251xfd_ctx_t *ctx, uint16_t addr, uint32_t *val)
 {
     uint8_t d[4];
     esp_err_t err = spi_read_reg(ctx, addr, d, 4);
-    if (err == ESP_OK) {
-        *val = (uint32_t)d[0] | ((uint32_t)d[1] << 8) | ((uint32_t)d[2] << 16) | ((uint32_t)d[3] << 24);
-    }
+    // 0 on a failed read, so callers never use an unset value
+    *val = err == ESP_OK ? (uint32_t)d[0] | ((uint32_t)d[1] << 8) | ((uint32_t)d[2] << 16) | ((uint32_t)d[3] << 24) : 0;
     return err;
 }
 
@@ -516,7 +515,8 @@ static esp_err_t iface_init(can_interface_t *self)
 
     // Enable ISO CRC for CAN FD, use default protocol exception handling
     uint32_t con;
-    read_reg32(ctx, REG_C1CON, &con);
+    err = read_reg32(ctx, REG_C1CON, &con);
+    if (err != ESP_OK) return err;   // never write back a value that wasn't read
     con |= C1CON_ISOCRCEN;
     con &= ~C1CON_PXEDIS;  // Allow protocol exception (graceful CAN FD handling)
     con &= ~C1CON_STEF;    // Disable TEF
@@ -529,7 +529,8 @@ static esp_err_t iface_init(can_interface_t *self)
 
     // Enable RX interrupt in C1INT
     uint32_t intcon;
-    read_reg32(ctx, REG_C1INT, &intcon);
+    err = read_reg32(ctx, REG_C1INT, &intcon);
+    if (err != ESP_OK) return err;
     intcon |= C1INT_RXIE;
     write_reg32(ctx, REG_C1INT, intcon);
 

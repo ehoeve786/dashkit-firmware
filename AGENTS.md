@@ -4,7 +4,7 @@ This file lives on `comma-via-dashkit`, the daily branch (it was first written o
 
 ESP32-S3 firmware for [DashKit](https://cardashkit.com) (CarDashKit): a Tesla controller and dashboard. BLE vehicle-command key plus two CAN buses (chassis and vehicle, each an MCP2518FD). C, ESP-IDF, MIT. Fork of [softwiredtech/dashkit-firmware](https://github.com/softwiredtech/dashkit-firmware). `version.txt` is 0.3.2. The README shows 0.3.2 and SPI 16 MHz (merged `42a891d`, 2026-12-10).
 
-`wifi-stream` tip when this was first written: `832389535a` (branch deleted since). Fork `main` = upstream `main` = `40fa70a` (`#134`, one 20 ms deadline per CAN batch) on 2026-12-13. Check again before treating the mains as the same. Leave shared branches un-rewritten.
+`wifi-stream` tip when this was first written: `832389535a` (branch deleted since). Fork `main` = upstream `main` = `de096ec` (`#137`, Scan my Tesla over WiFi) on 2026-12-15; merged into daily the same day. Check again before treating the mains as the same. Leave shared branches un-rewritten.
 
 ## Repository structure
 
@@ -46,7 +46,7 @@ ESP-IDF component: client side of Tesla vehicle-command.
 
 ### `main/`
 
-Firmware component. `CMakeLists.txt` lists sources and, when `tools/.venv` exists, regenerates the DBC tables during `idf.py build`. `Kconfig.projbuild` is the DashKit menu (`DASHKIT_TESLA_BLE`, `DASHKIT_BTHOME`, allowed button addresses).
+Firmware component. `CMakeLists.txt` lists sources and, when `tools/.venv` exists, regenerates the DBC tables during `idf.py build`. `Kconfig.projbuild` is the DashKit menu (`DASHKIT_TESLA_BLE`, `DASHKIT_BTHOME`, `DASHKIT_WIFI`, allowed button addresses).
 
 - `main.c` — `app_main`: NVS, LED, both CAN controllers, automations, BLE server, the CAN-to-BLE path, and the OTA mark-valid timer. The boot line `boot: reset=N (name) prev_uptime=…s|lost … V=<date> <time> <short commit>` is logged at boot and again when a USB reader appears or a recording starts (diagnostic records on); `prev_uptime` is the last run's uptime (saved every 10 s in RTC no-init memory): a number after a crash, watchdog or software reset, `lost` after a power loss. Once a minute: `heap: free N KB, lowest N KB, largest block N KB` (lowest = since boot).
 - `board.h` — pins and clocks. Both MCP2518FDs share SPI2 at 16 MHz, 40 MHz crystals. LED on GPIO 39/40/41.
@@ -99,6 +99,8 @@ Firmware component. `CMakeLists.txt` lists sources and, when `tools/.venv` exist
 
 `bthome/` — `bthome.c`, `bthome.h`. Shelly BLU listener. Single press opens the glovebox. Off unless `CONFIG_DASHKIT_BTHOME`.
 
+`wifi/` — upstream #137, compiled only with `CONFIG_DASHKIT_WIFI` (`sdkconfig.wifi` overlay: `idf.py -B build-wifi -D SDKCONFIG=build-wifi/sdkconfig -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.wifi" build`). `wifi_ap.c` is the access point (app-channel opcode `APP_CMD_WIFI_AP` 0x10 turns it on and sets the password), `smt_server.c` streams every received frame to Scan My Tesla (CanServer protocol, `smt_protocol.h`), fed from `can_manager.c`'s receive callback. The daily image is built without it.
+
 ### `tools/`
 
 - `gen_dbc.py` — DBC plus whitelist to `dbc_generated`, including `both` and `PERIOD_MS`. Needs `cantools` (`requirements.txt`).
@@ -107,6 +109,7 @@ Firmware component. `CMakeLists.txt` lists sources and, when `tools/.venv` exist
 - `publish_ota.sh` — upload a `.bin` and a manifest to Firebase Storage (`dashkit-connect`).
 - `requirements.txt` — `cantools`.
 - `test/run_can_host_test.sh` — gcc tests: DBC engine, MCP251xFD stream, app filter, USB host transmit, multi-device BLE stream.
+- `test/run_smt_protocol_test.sh` — gcc test of the Scan My Tesla protocol (`test_smt_protocol.c`); CI runs it.
 - `test/test_dbc.c`, `test_can_stream.c`, `test_can_filter.c`, `test_host_tx.c`, `test_ble_stream.c` — those tests.
 - `test/shim/` — small ESP-IDF and FreeRTOS stand-ins so the CAN tests compile on the host.
 - `test/tesla_host_env.sh` — builds pinned mbedTLS 3.6.2 under `build/tesla-host-test/`.

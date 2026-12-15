@@ -198,9 +198,8 @@ static esp_err_t read_reg32(mcp251xfd_ctx_t *ctx, uint16_t addr, uint32_t *val)
 {
     uint8_t d[4];
     esp_err_t err = spi_read_reg(ctx, addr, d, 4);
-    if (err == ESP_OK) {
-        *val = (uint32_t)d[0] | ((uint32_t)d[1] << 8) | ((uint32_t)d[2] << 16) | ((uint32_t)d[3] << 24);
-    }
+    // 0 on a failed read, so callers never use an unset value
+    *val = err == ESP_OK ? (uint32_t)d[0] | ((uint32_t)d[1] << 8) | ((uint32_t)d[2] << 16) | ((uint32_t)d[3] << 24) : 0;
     return err;
 }
 
@@ -447,7 +446,7 @@ static void overflow_report_cb(void *arg)
         uint8_t tec = got ? (uint8_t)(trec >> 8) : ctx->tec_logged, rec = got ? (uint8_t)trec : ctx->rec_logged;
         uint32_t dropped = now.tx_aborted - was->tx_aborted;
         if (tec > ctx->tec_logged || rec > ctx->rec_logged || dropped) {
-            ESP_LOGW(TAG, "bus%u errors: TEC %u, REC %u, %s%s, %lu tx dropped after 3 attempts (%lu since boot)",
+            ESP_LOGW(TAG, "bus%u errors: TEC %u, REC %u, %s%s, %lu tx dropped after 3 retries (%lu since boot)",
                      ctx->bus_id, tec, rec, (trec >> 21) & 1 ? "bus off" : (trec >> 20) & 1 ? "tx passive" : "tx active",
                      (trec >> 19) & 1 ? ", rx passive" : "", (unsigned long)dropped, (unsigned long)now.tx_aborted);
         }
@@ -639,13 +638,14 @@ static esp_err_t iface_init(can_interface_t *self)
     sample_rx_clock(ctx);
 
     // Enable ISO CRC for CAN FD, use default protocol exception handling
-    uint32_t con = 0;
-    read_reg32(ctx, REG_C1CON, &con);
+    uint32_t con;
+    err = read_reg32(ctx, REG_C1CON, &con);
+    if (err != ESP_OK) return err;   // never write back a value that wasn't read
     con |= C1CON_ISOCRCEN;
     con &= ~C1CON_PXEDIS;  // Allow protocol exception (graceful CAN FD handling)
     con &= ~C1CON_STEF;    // Disable TEF
     con &= ~C1CON_TXQEN;   // Disable TXQ, we use FIFO 2 for TX
-    con |= C1CON_RTXAT;    // TX FIFO: 3 attempts per frame, not unlimited
+    con |= C1CON_RTXAT;    // TX FIFO: 3 retries per frame, not unlimited
     write_reg32(ctx, REG_C1CON, con);
 
     // Configure FIFOs and filters
@@ -653,8 +653,9 @@ static esp_err_t iface_init(can_interface_t *self)
     if (err != ESP_OK) return err;
 
     // Enable RX interrupt in C1INT
-    uint32_t intcon = 0;
-    read_reg32(ctx, REG_C1INT, &intcon);
+    uint32_t intcon;
+    err = read_reg32(ctx, REG_C1INT, &intcon);
+    if (err != ESP_OK) return err;
     intcon |= C1INT_RXIE;
     write_reg32(ctx, REG_C1INT, intcon);
 
@@ -674,14 +675,14 @@ static esp_err_t loopback_self_test(mcp251xfd_ctx_t *ctx)
     }
 
     // Transmit a test frame via FIFO 2
-    uint32_t fifosta = 0;
+    uint32_t fifosta;
     read_reg32(ctx, REG_C1FIFOSTA(2), &fifosta);
     if (!(fifosta & FIFOSTA_TFNRFNIF)) {
         ESP_LOGE(TAG, "Loopback: TX FIFO full");
         return ESP_FAIL;
     }
 
-    uint32_t ua = 0;
+    uint32_t ua;
     read_reg32(ctx, REG_C1FIFOUA(2), &ua);
 
     // Build test frame: ID=0x123, DLC=4, data=0xDE 0xAD 0xBE 0xEF
@@ -693,7 +694,7 @@ static esp_err_t loopback_self_test(mcp251xfd_ctx_t *ctx)
     spi_write_reg(ctx, RAM_BASE + ua, msg, 16);
 
     // Request transmit
-    uint32_t fifocon = 0;
+    uint32_t fifocon;
     read_reg32(ctx, REG_C1FIFOCON(2), &fifocon);
     fifocon |= FIFOCON_UINC | FIFOCON_TXREQ;
     write_reg32(ctx, REG_C1FIFOCON(2), fifocon);
@@ -704,7 +705,7 @@ static esp_err_t loopback_self_test(mcp251xfd_ctx_t *ctx)
     // Check RX FIFO
     read_reg32(ctx, REG_C1FIFOSTA(1), &fifosta);
     if (!(fifosta & FIFOSTA_TFNRFNIF)) {
-        uint32_t diag0 = 0, diag1 = 0;
+        uint32_t diag0, diag1;
         read_reg32(ctx, REG_C1BDIAG0, &diag0);
         read_reg32(ctx, REG_C1BDIAG1, &diag1);
         ESP_LOGE(TAG, "Loopback: no frame received! DIAG0=0x%08lx DIAG1=0x%08lx",
@@ -828,7 +829,7 @@ static esp_err_t iface_start(can_interface_t *self)
     set_mode(ctx, OPMODE_CONFIG);
 
     // Reset RX FIFO 1
-    uint32_t fifocon_reset = 0;
+    uint32_t fifocon_reset;
     read_reg32(ctx, REG_C1FIFOCON(1), &fifocon_reset);
     fifocon_reset |= (1 << 10);  // FRESET bit
     write_reg32(ctx, REG_C1FIFOCON(1), fifocon_reset);

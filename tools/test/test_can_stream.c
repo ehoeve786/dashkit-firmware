@@ -632,12 +632,12 @@ static void transmit_reports_a_full_fifo(void)
     CHECK(r.delivered == 1);
 }
 
-// A frame that used up its 3 attempts stays in the FIFO; the next send drops it instead of sending it late.
+// A frame that used up its 3 retries stays in the FIFO; the next send drops it instead of sending it late.
 static void transmit_drops_an_aborted_frame(void)
 {
     static rig_t r;
     rig_init(&r);
-    CHECK(((reg32(&r.chip, REG_FIFOCON(MCPFD_FIFO_TX)) >> 21) & 3) == 1);   // TXAT: three attempts
+    CHECK(((reg32(&r.chip, REG_FIFOCON(MCPFD_FIFO_TX)) >> 21) & 3) == 1);   // TXAT: 3 retries
     r.chip.abort_tx = true;
     can_frame_t stale = { .id = 0x334, .dlc = 8, .data = { 0xBF } };
     CHECK(mcpfd_stream_send(&r.s, &stale) == ESP_OK);

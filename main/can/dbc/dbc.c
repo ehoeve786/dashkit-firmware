@@ -119,12 +119,10 @@ bool can_follow_due(const char *msg, can_follow_t *st)
     }
     bool car = at && now - at < 2 * (int64_t)period_us;
     bool due;
-    if (car && at != st->car_us) {
+    if (car) {
+        // Only just after a new car frame: it also sends off its beat, so a guess at its next slot can collide.
+        due = at != st->car_us && now - at < FOLLOW_WINDOW_US;
         st->car_us = at;
-        // Only right after it: the car also sends off its beat, so a guess at its next slot can land on it.
-        due = now - at < FOLLOW_WINDOW_US;
-    } else if (car) {
-        due = false;
     } else {
         due = !st->sent_us || now - st->sent_us >= (int64_t)period_us;   // car silent: our own clock
     }

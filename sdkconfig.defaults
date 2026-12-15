@@ -75,3 +75,6 @@ CONFIG_BT_NIMBLE_LOG_LEVEL_WARNING=y
 
 # Flash size
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+
+# -O2, not the -Og debug default; the build fails if the image outgrows the 2 MB OTA slots
+CONFIG_COMPILER_OPTIMIZATION_PERF=y

@@ -88,7 +88,7 @@ Firmware component. `CMakeLists.txt` lists sources and, when `tools/.venv` exist
 `controls/`
 
 - `vehicle_control.c`, `vehicle_control.h` — BLE opcodes turned into CAN: closures, mirrors, charge port, glovebox, rear fan, door unlatch, and the automation enable opcodes.
-- `battery_preheat.c`, `battery_preheat.h` — faked `UI_tripPlanning` injection. Registered as an automation from `automation_manager.c`.
+- `battery_preheat.c`, `battery_preheat.h` — `UI_tripPlanning` (0x347) injection: the frame the car sends itself for the app's "Precondition for Fast Charging" (`A0 50 AC 80 FF 07 00 80`, `UI_preconditionForCharging` = byte 5 bit 2; 2026-12-16 capture), no faked Supercharger nav. The fields are packed by `battery_preheat_fill()` in the header, which `test_dbc.c` checks; nothing is sent while the car's own frame shows nav (`battery_preheat_car_navigating`). Registered as an automation from `automation_manager.c`.
 
 `tesla/` — compiled only when `CONFIG_DASHKIT_TESLA_BLE` is on.
 

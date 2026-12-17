@@ -149,8 +149,7 @@ static void wiper_off_on_frame(automation_t *self, const can_tagged_frame_t *fra
     if (s_armed) {
         s_armed = false;
         double lss;
-        // Lane keeping on: DAS_lssState LKA (2) or ELK (3), from a DAS_status2 younger than three periods (a bus gone
-        // quiet is not lane keeping). 4-7 (MONITOR, BLINDSPOT, ABORT, OFF) are not; `>= 2` used to count them.
+        // LKA (2) or ELK (3) only
         bool adas_on = can_get_fresh(0, "DAS_status2", "DAS_lssState", 0, &lss, false) == ESP_OK
                        && (lss == 2.0 || lss == 3.0);
         if (s_enabled && adas_on && !s_seq_running) {

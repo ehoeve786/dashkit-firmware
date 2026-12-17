@@ -63,9 +63,7 @@ esp_err_t can_get(uint8_t bus, const char *msg, const char *sig, double *out, bo
 // state (gear, speed) must not trust a value the bus stopped refreshing.
 bool can_msg_fresh(const char *msg, uint32_t max_age_ms);
 
-// can_get, but only from a frame younger than max_age_ms: ESP_ERR_TIMEOUT if it is older. max_age_ms 0 means three of
-// the message's periods from the DBC table (stale if the period is unknown). One lookup and one cache read, so the
-// value and its age come from the same frame. Use it where an automation acts on the car's current state.
+// can_get from a frame younger than max_age_ms (0: three DBC periods), else ESP_ERR_TIMEOUT.
 esp_err_t can_get_fresh(uint8_t bus, const char *msg, const char *sig, uint32_t max_age_ms, double *out, bool scaling);
 
 // ---- Sending beside the car's own frames ----

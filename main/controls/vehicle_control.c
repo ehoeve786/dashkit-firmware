@@ -34,11 +34,6 @@ static const char *TAG = "veh_ctrl";
 #define GEAR_DRIVE    4
 #define EPB_PARK      3   // EPB{L,R}_unitStatus
 
-// Ages of the car's frames the controls act on (recorded 2026-12-10, median / 99th percentile):
-// DI_systemStatus 9 / 50 ms and DI_speed 19 / 71 ms while the drive inverter is awake; EPB{L,R}_internalStatus
-// 100 / 230 ms, also while the drive inverter sleeps; UI_hvacRequest and UI_vehicleControl 500 / 750 ms
-// (whole-bus pauses up to 2.1 s). UI_FRESH_MS is two periods: past that can_follow_due sends on its own
-// cadence, which must not rewrite a stale frame.
 #define DI_FRESH_MS      500
 #define EPB_FRESH_MS     1000
 #define UI_FRESH_MS      1000
@@ -218,11 +213,7 @@ static void door_unlatch(uint16_t door)
         "VCSEC_frontLeftRequestReason", "VCSEC_frontRightRequestReason",
         "VCSEC_rearLeftRequestReason",  "VCSEC_rearRightRequestReason" };
     if (door > 3) return;
-    // With live DI data: refuse in R/N/D or when moving (not "must be P": a
-    // parked car's DI goes to standby and stops reporting P). Without fresh DI
-    // frames (DI asleep, DashKit restarted while it sleeps, or the chassis bus
-    // gone quiet), fail closed unless both parking-brake calipers report PARK
-    // in a fresh frame.
+    // Fresh DI: refuse in R/N/D or moving (a parked DI stops reporting P). Else both EPBs must report PARK.
     double g = -1, kph = -1, l = -1, r = -1;
     bool di = can_get_fresh(GEAR_BUS, "DI_systemStatus", "DI_gear", DI_FRESH_MS, &g, false) == ESP_OK
            && can_get_fresh(GEAR_BUS, "DI_speed", "DI_vehicleSpeed", DI_FRESH_MS, &kph, true) == ESP_OK;
@@ -298,8 +289,6 @@ static void mirror_dip_toggle(void)
     ESP_LOGI(TAG, "mirror dip: %d -> %d", effective, target);
 }
 
-// Sends only while the car's frame is younger than UI_FRESH_MS (can_send_live rewrites the cached frame): a
-// bus pause skips ticks, and INJECT_GIVE_UP_MS without a car frame stops the injector.
 static void injector_step(injector_t *inj)
 {
     int target = inj->target;

@@ -204,7 +204,7 @@ int main(void)
         CHECK(!can_msg_fresh("NoSuchMessage", 500), "unknown message should not be fresh");
     }
 
-    // 10b. can_get_fresh: the value only from a young enough frame; 0 = three DBC periods (SCCM_leftStalk: 50 ms).
+    // 10b. can_get_fresh; 0 = three DBC periods (SCCM_leftStalk: 50 ms).
     {
         uint8_t d[3] = {0};
         double v = -1;

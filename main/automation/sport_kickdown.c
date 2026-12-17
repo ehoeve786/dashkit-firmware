@@ -27,7 +27,7 @@ static const char *TAG = "sport_kd";
 #define PT_MSG         "UI_powertrainControl"
 #define PT_ID          0x334   // 0x313 before Tesla FW 2026.x
 #define PT_SIG         "UI_pedalMap"
-#define PT_FRESH_MS    1000    // two periods: 0x334 every 500 ms (recorded 99th percentile 0.73 s)
+#define PT_FRESH_MS    1000    // two 500 ms periods
 
 #define MAP_CHILL      0
 #define MAP_SPORT      1
@@ -134,7 +134,6 @@ static void sport_kickdown_init(automation_t *self)
              s_threshold_pct, s_threshold_pct - RELEASE_HYST_PCT);
 }
 
-// Runs on each DI_systemStatus frame, so can_get reads that frame.
 static void on_pedal_frame(void)
 {
     double raw, gear;

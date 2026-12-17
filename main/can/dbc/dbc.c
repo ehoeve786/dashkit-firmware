@@ -316,7 +316,7 @@ esp_err_t can_send_live(uint8_t bus, const char *msg, const char *sig, double va
     return send_frame(bus, msg, sig, value, scaling, &f);
 }
 
-// can_get and can_get_fresh. max_age_ms < 0: any age; 0: three of the message's DBC periods (stale if unknown).
+// max_age_ms < 0: any age; 0: three DBC periods.
 static esp_err_t get_signal(const char *msg, const char *sig, int32_t max_age_ms, double *out, bool scaling)
 {
     if (!out) {

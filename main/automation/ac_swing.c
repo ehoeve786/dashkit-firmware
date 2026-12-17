@@ -27,7 +27,7 @@ static const char *TAG = "ac_swing";
 #define X_MAX_RAW     200
 #define SWEEP_MS      8000   // full intensity, one direction
 #define INJECT_MS     2      // poll period
-#define BASE_STALE_US (1000 * 1000)   // two periods: mux-0 vent frame every 500 ms (recorded 99th percentile 0.64 s)
+#define BASE_STALE_US (1000 * 1000)   // two 500 ms periods
 #define MAX_ON_US     (30LL * 60 * 1000 * 1000)
 
 #define PRESENCE_MSG  "UI_vehicleControl2"
@@ -37,7 +37,6 @@ static const char *TAG = "ac_swing";
 #define HVAC_POWER    "UI_hvacReqUserPowerState"
 #define HVAC_ID       0x2F3
 #define HVAC_POWER_ON 1
-// UI_vehicleControl2 and UI_hvacRequest come every 500 ms (recorded 99th percentile 0.75 s).
 #define UI_FRESH_MS   1500
 
 #define NVS_NAMESPACE     "ac_swing"
@@ -142,7 +141,6 @@ static void turn_off(const char *why)
     }
 }
 
-// False also when the frame is older than UI_FRESH_MS (in on_frame it is the frame just received).
 static bool signal_is(const char *msg, const char *sig, int expected)
 {
     double v;

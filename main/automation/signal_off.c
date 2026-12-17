@@ -29,8 +29,7 @@ static int64_t s_next_us;
 static void lamp(int side, const char *msg, const char *sig, int64_t now)
 {
     double v;
-    // A stale "lit" must not keep the blink hold alive on a quiet bus. Not the DBC period: these frames come on change
-    // (≈0.35 s apart while blinking, ≈1 s otherwise, in a 2026-11-22 recording), not every 100 ms.
+    // Not the DBC period: lamp frames come on change, not every 100 ms.
     if (can_get_fresh(LAMP_BUS, msg, sig, LAMP_FRESH_MS, &v, false) == ESP_OK && v == 1.0) s_lit_us[side] = now;
 }
 

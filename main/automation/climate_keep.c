@@ -21,9 +21,7 @@ static const char *TAG = "climate_keep";
 #define PRESENCE_MSG   "UI_vehicleControl2"
 #define PRESENCE_SIG   "UI_userPresent"
 #define PRESENCE_ID    0x3B3
-// UI_vehicleControl2 comes every 500 ms (recorded 99th percentile 0.75 s, whole-bus pauses up to 2.1 s).
-// A presence value older than this is unknown: a 1 -> 0 across a longer gap is not "the driver just left".
-// Well above the pauses seen, so an exit that briefly pauses the UI frames still counts.
+// A 1 -> 0 across a longer gap is not "the driver just left".
 #define PRESENCE_GAP_US  (10 * 1000 * 1000)
 
 #define HVAC_MSG       "UI_hvacRequest"

@@ -4,7 +4,7 @@ This file lives on `comma-via-dashkit`, the daily branch (it was first written o
 
 ESP32-S3 firmware for [DashKit](https://cardashkit.com) (CarDashKit): a Tesla controller and dashboard. BLE vehicle-command key plus two CAN buses (chassis and vehicle, each an MCP2518FD). C, ESP-IDF, MIT. Fork of [softwiredtech/dashkit-firmware](https://github.com/softwiredtech/dashkit-firmware). `version.txt` is 0.3.2. The README shows 0.3.2 and SPI 16 MHz (merged `42a891d`, 2026-12-10).
 
-`wifi-stream` tip when this was first written: `832389535a` (branch deleted since). Fork `main` = upstream `main` = `5d43df6` (`#138`, preheat sends the app's 0x347 frame) on 2026-12-16; merged into daily the same day. Check again before treating the mains as the same. Leave shared branches un-rewritten.
+`wifi-stream` tip when this was first written: `832389535a` (branch deleted since). Fork `main` = upstream `main` = `8dc8130` (`#140` Tesla BLE off by default, `#143` WiFi mode for Scan My Tesla) on 2026-12-22; merged into daily the same day. Check again before treating the mains as the same. Leave shared branches un-rewritten.
 
 ## Repository structure
 
@@ -15,7 +15,7 @@ Paths below are this branch. `main` does not have `ble_stream`, `can_diag`, `hos
 ### Root
 
 - `CMakeLists.txt` — project entry (`project(dashkit-firmware)`). Needs `IDF_PATH`.
-- `sdkconfig.defaults` — `esp32s3` at 240 MHz, NimBLE central and peripheral, Tesla BLE on, BTHome off, 16 MB flash, OTA rollback, custom partition table, `-O2` (`CONFIG_COMPILER_OPTIMIZATION_PERF`). An existing `sdkconfig` keeps its old level until it is deleted or set in `idf.py menuconfig`. `-O2` turns on `-Wmaybe-uninitialized`, which `-Werror=all` makes fatal: initialise a local that a `read_reg32` fills (see `mcp251xfd.c`).
+- `sdkconfig.defaults` — `esp32s3` at 240 MHz, NimBLE central and peripheral, Tesla BLE off (since 2026-12-22, owner does not use it; `sdkconfig.tesla` overlay turns it on), Scan My Tesla WiFi mode built in, BTHome off, 16 MB flash, OTA rollback, custom partition table, `-O2` (`CONFIG_COMPILER_OPTIMIZATION_PERF`). An existing `sdkconfig` keeps its old level until it is deleted or set in `idf.py menuconfig`. `-O2` turns on `-Wmaybe-uninitialized`, which `-Werror=all` makes fatal: initialise a local that a `read_reg32` fills (see `mcp251xfd.c`).
 - `partitions.csv` — `nvs`, `otadata`, `phy_init`, `ota_0` and `ota_1` (2 MB each).
 - `version.txt` — version string (0.3.2).
 - `README.md` — product overview and the macOS/Homebrew build steps.
@@ -99,7 +99,7 @@ Firmware component. `CMakeLists.txt` lists sources and, when `tools/.venv` exist
 
 `bthome/` — `bthome.c`, `bthome.h`. Shelly BLU listener. Single press opens the glovebox. Off unless `CONFIG_DASHKIT_BTHOME`.
 
-`wifi/` — upstream #137, compiled only with `CONFIG_DASHKIT_WIFI` (`sdkconfig.wifi` overlay: `idf.py -B build-wifi -D SDKCONFIG=build-wifi/sdkconfig -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.wifi" build`). `wifi_ap.c` is the access point (app-channel opcode `APP_CMD_WIFI_AP` 0x10 turns it on and sets the password), `smt_server.c` streams every received frame to Scan My Tesla (CanServer protocol, `smt_protocol.h`), fed from `can_manager.c`'s receive callback. The daily image is built without it.
+`wifi/` — upstream #137, compiled with `CONFIG_DASHKIT_WIFI` (on by default since #143). `wifi_ap.c` is the access point (app-channel opcode `APP_CMD_WIFI_AP` 0x10 turns it on and sets the password), `smt_server.c` streams every received frame to Scan My Tesla (CanServer protocol, `smt_protocol.h`), fed from `can_manager.c`'s receive callback. It is a separate boot mode with BLE off: any reboot, or 5 minutes without a WiFi client, returns to BLE.
 
 ### `tools/`
 

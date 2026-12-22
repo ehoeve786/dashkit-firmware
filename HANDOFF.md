@@ -6,6 +6,12 @@ Last updated: 2026-12-11 12:00Z. Times are UTC (YYYY-MM-DD HH:MMZ), taken from G
 
 Read `AGENTS.md` too: it describes the code layout. It was first written on `wifi-stream` (the branch the DashKit ran until 2026-12-07, since deleted); it now lives on the daily branch `comma-via-dashkit`.
 
+## Upstream main merged into daily (2026-12-22, owner)
+- `8dc8130`: #140 (Tesla BLE client off by default) and #143 (Scan My Tesla WiFi mode in the default build). `sdkconfig.wifi` is gone, `sdkconfig.tesla` is new.
+- **Tesla BLE is now off on daily too:** the owner does not use it. The app's Tesla key enrollment does nothing on this build; build with the `sdkconfig.tesla` overlay to get it back.
+- `sdkconfig.defaults` conflict: daily's WiFi buffer sizes kept (6 static RX, 8 dynamic TX; upstream has 4 and 16), upstream's other WiFi options added.
+- WiFi mode is only entered from the app (0x10). BLE is off while it runs; any reboot, or 5 minutes without a WiFi client, returns to BLE. Not tried on the car yet.
+
 ## comma "plannerd not running" alerts (2026-12-09, read-only on the C3X over SecureRemote)
 **Not the DashKit.**
 - The alert is `critical_service_unresponsive` for `longitudinalPlan` / `radarState`. Its rate was the same as on Dec 8, about 2–4 per 10 min while driving, until 19:00 UTC (11–12 per 10 min).
